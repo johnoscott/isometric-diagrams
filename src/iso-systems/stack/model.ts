@@ -1,0 +1,157 @@
+// (0.36.0) stack/1: a stack of floors as a plain model a host builds, which the engine draws. Generic: the engine has no
+// vocabulary of its own here. Every word drawn comes from the model (`words`, names, labels), and the host's state words are
+// mapped by the host to the engine's tones (`states`). See docs/stack/README.md.
+
+/** the engine's tones: how a state looks. A host maps its own state words to these. */
+export const TONES = ['critical', 'warning', 'working', 'good', 'idle', 'off', 'done'] as const;
+export type Tone = (typeof TONES)[number];
+/** a small sign beside a ring, so a state never reads by colour alone */
+export const GLYPHS = ['play', 'ask', 'stop', 'check', 'cross', 'pause', 'dot'] as const;
+export type Glyph = (typeof GLYPHS)[number];
+/** the order of urgency, most first (rankTone, pickInitialOpen) */
+export const URGENCY: readonly Tone[] = ['critical', 'warning', 'working', 'idle', 'good', 'done', 'off'];
+
+export type ResourceKind = 'repo' | 'worktrees' | 'service' | 'schedule' | 'file' | 'store';
+export interface Resource {
+  id: string;
+  kind: ResourceKind;
+  /** its name, as drawn */
+  label: string;
+  /** a second line, as drawn (a port, a schedule's interval) */
+  sub?: string;
+  /** a state word (the model's `states` maps it to a tone) */
+  state?: string;
+}
+export interface Member {
+  id: string;
+  name: string;
+  /** a second line under the name, as drawn (its vendor, its role) */
+  sub?: string;
+  role: 'manager' | 'member';
+  /** a state word: the model's `states` maps it to a tone and a glyph */
+  state: string;
+  /** the name of a mark the host has registered (objects.registerMarks), worn on the member's badge */
+  mark?: string;
+  /** words on the member's plinth (how it is isolated, as the host says it) */
+  plinth?: string;
+  /** kept after its run ends; restarting after it stopped */
+  kept?: boolean;
+  restarting?: boolean;
+  resources?: Resource[];
+}
+export interface Floor {
+  id: string;
+  /** the floor's name, lettered along its slab's front edge */
+  label: string;
+  /** how the floor is drawn: 'base' (the floor the stack stands on: resources only), 'floor', 'remote' (dashed: elsewhere) */
+  kind?: 'base' | 'floor' | 'remote';
+  /** a state word for the floor as a whole (down, unreachable …, as the host says it) */
+  state?: string;
+  /** the floor's manager; null: the desk is empty (the floor answers to the stack's own manager), drawn with words.emptyDesk */
+  manager?: Member | null;
+  members?: Member[];
+  /** what belongs to the floor, not to one member (a base floor's services and schedules) */
+  resources?: Resource[];
+  /** a count of problems, shown as a badge on the slab's edge */
+  problems?: number;
+}
+export interface StackModel {
+  version: 1;
+  id: string;
+  /** painted flat on the roof, like a helipad marking */
+  marking: string;
+  /** bottom up */
+  floors: Floor[];
+  /** who stands on the roof (the stack's own manager, its owner) */
+  roof?: { members?: Member[]; resources?: Resource[] };
+  /** the core beside the stack: its name, as drawn */
+  core?: { label: string; sub?: string };
+  /** the host's state words → the engine's tones and glyphs. Required: the engine has no words of its own */
+  states: Record<string, { tone: Tone; glyph?: Glyph }>;
+  /** the few words the engine draws that aren't in the model's names. Required */
+  words: { emptyDesk: string; emptyDeskSub?: string };
+}
+
+export interface StackProblem { path: string; message: string }
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const ID = /^[A-Za-z][\w-]*$/;
+
+/** Every fault in a model, by its path ('' when it is well formed). */
+export function checkStack(m: unknown): StackProblem[] {
+  const out: StackProblem[] = [];
+  const bad = (path: string, message: string) => out.push({ path, message });
+  if (!isObj(m)) return [{ path: '', message: 'a stack model is an object' }];
+  if (m.version !== 1) bad('/version', 'version: 1');
+  if (typeof m.id !== 'string' || !ID.test(m.id)) bad('/id', 'an id: letters, digits, - and _, starting with a letter');
+  if (typeof m.marking !== 'string') bad('/marking', 'the roof\'s marking: a string');
+  if (!isObj(m.words) || typeof m.words.emptyDesk !== 'string') bad('/words/emptyDesk', 'the words for an empty desk: the engine has none of its own');
+  const states = isObj(m.states) ? m.states : (bad('/states', 'the host\'s state words → tones: the engine has none of its own'), {});
+  for (const [w, s] of Object.entries(states)) {
+    if (!isObj(s) || !TONES.includes(s.tone as Tone)) bad(`/states/${w}/tone`, `one of ${TONES.join(', ')}`);
+    else if (s.glyph !== undefined && !GLYPHS.includes(s.glyph as Glyph)) bad(`/states/${w}/glyph`, `one of ${GLYPHS.join(', ')}`);
+  }
+  const ids = new Set<string>();
+  const id = (v: unknown, path: string) => { if (typeof v !== 'string' || !ID.test(v)) bad(path, 'an id: letters, digits, - and _, starting with a letter'); else if (ids.has(v)) bad(path, `"${v}" is used twice`); else ids.add(v); };
+  const word = (s: unknown, path: string) => { if (s !== undefined && (typeof s !== 'string' || !Object.hasOwn(states, s))) bad(path, `a state word the model's states has (${Object.keys(states).join(', ') || 'none'})`); };
+  const resource = (r: unknown, p: string) => {
+    if (!isObj(r)) return bad(p, 'a resource is an object');
+    id(r.id, `${p}/id`);
+    if (!['repo', 'worktrees', 'service', 'schedule', 'file', 'store'].includes(r.kind as string)) bad(`${p}/kind`, 'repo, worktrees, service, schedule, file or store');
+    if (typeof r.label !== 'string') bad(`${p}/label`, 'its name, as drawn');
+    word(r.state, `${p}/state`);
+  };
+  const member = (x: unknown, p: string) => {
+    if (!isObj(x)) return bad(p, 'a member is an object');
+    id(x.id, `${p}/id`);
+    if (typeof x.name !== 'string') bad(`${p}/name`, 'its name, as drawn');
+    if (x.role !== 'manager' && x.role !== 'member') bad(`${p}/role`, 'manager or member');
+    if (x.state === undefined) bad(`${p}/state`, 'a state word'); else word(x.state, `${p}/state`);
+    (Array.isArray(x.resources) ? x.resources : []).forEach((r, i) => resource(r, `${p}/resources/${i}`));
+  };
+  if (!Array.isArray(m.floors) || !m.floors.length) bad('/floors', 'one floor or more, bottom up');
+  (Array.isArray(m.floors) ? m.floors : []).forEach((f, i) => {
+    const p = `/floors/${i}`;
+    if (!isObj(f)) return bad(p, 'a floor is an object');
+    id(f.id, `${p}/id`);
+    if (typeof f.label !== 'string') bad(`${p}/label`, 'its name, lettered on its slab');
+    if (f.kind !== undefined && !['base', 'floor', 'remote'].includes(f.kind as string)) bad(`${p}/kind`, 'base, floor or remote');
+    word(f.state, `${p}/state`);
+    if (f.manager !== undefined && f.manager !== null) member(f.manager, `${p}/manager`);
+    (Array.isArray(f.members) ? f.members : []).forEach((x, j) => member(x, `${p}/members/${j}`));
+    (Array.isArray(f.resources) ? f.resources : []).forEach((r, j) => resource(r, `${p}/resources/${j}`));
+  });
+  if (isObj(m.roof)) {
+    (Array.isArray(m.roof.members) ? m.roof.members : []).forEach((x, j) => member(x, `/roof/members/${j}`));
+    (Array.isArray(m.roof.resources) ? m.roof.resources : []).forEach((r, j) => resource(r, `/roof/resources/${j}`));
+  }
+  return out;
+}
+
+/** The tone of a state word ('idle' for none). */
+export const toneOf = (m: Pick<StackModel, 'states'>, word?: string): Tone => (word !== undefined && Object.hasOwn(m.states, word) ? m.states[word].tone : 'idle');
+
+/** The most urgent tone among tones (URGENCY), or undefined for none. */
+export function rankTone(tones: Iterable<Tone>): Tone | undefined {
+  let best: Tone | undefined;
+  for (const t of tones) if (best === undefined || URGENCY.indexOf(t) < URGENCY.indexOf(best)) best = t;
+  return best;
+}
+/** A floor's most urgent tone: its own state's and its members' and resources'. */
+export function floorTone(m: StackModel, f: Floor): Tone | undefined {
+  const words = [f.state, f.manager?.state, ...(f.members ?? []).map(x => x.state), ...(f.resources ?? []).map(r => r.state),
+    ...[f.manager ?? undefined, ...(f.members ?? [])].flatMap(x => x?.resources?.map(r => r.state) ?? [])];
+  return rankTone(words.filter((w): w is string => w !== undefined).map(w => toneOf(m, w)));
+}
+/** The floor to open first: the most urgent (critical before warning …); ties to the lowest floor. A host may pass its own
+ *  ranked ids instead (mount's initialOpen). Undefined when nothing is more urgent than 'working'. */
+export function pickInitialOpen(m: StackModel, upTo: Tone = 'warning'): string | undefined {
+  let best: { id: string; rank: number } | undefined;
+  for (const f of m.floors) {
+    const t = floorTone(m, f); if (!t) continue;
+    const r = URGENCY.indexOf(t);
+    if (r <= URGENCY.indexOf(upTo) && (!best || r < best.rank)) best = { id: f.id, rank: r };
+  }
+  return best?.id;
+}
+/** The whole stack's most urgent tone (the mark's one dot). */
+export const stackTone = (m: StackModel): Tone | undefined => rankTone([...m.floors.map(f => floorTone(m, f)), ...(m.roof?.members ?? []).map(x => toneOf(m, x.state))].filter((t): t is Tone => !!t));

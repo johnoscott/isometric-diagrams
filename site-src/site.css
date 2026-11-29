@@ -175,3 +175,6 @@ td img { max-width: 120px; }
 .cta span { color: var(--s-muted); font-size: 15px; }
 .cta .btn { white-space: nowrap; }
 .fine { color: var(--s-muted); font-size: 13px; margin-top: 16px; }
+/* stacks.html */
+.stacks .controls{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin:1rem 0}.stacks .controls [role=group]{display:flex;flex-wrap:wrap;gap:.4rem}
+.stacks .stack svg,.stacks img.export{display:block;width:100%;max-width:960px;height:auto}.stacks .log{font:13px/1.5 ui-monospace,Menlo,monospace;color:var(--muted,#666);min-height:6em}

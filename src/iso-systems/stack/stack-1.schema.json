@@ -1,0 +1,266 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "stack-1.schema.json",
+ "title": "stack/1",
+ "description": "A stack of floors, as a host builds it for the engine to draw (docs/STACK.md). Every word drawn comes from the model; the host maps its own state words to the engine's tones.",
+ "type": "object",
+ "required": [
+  "version",
+  "id",
+  "marking",
+  "floors",
+  "states",
+  "words"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "version": {
+   "const": 1
+  },
+  "id": {
+   "type": "string",
+   "pattern": "^[A-Za-z][\\w-]*$"
+  },
+  "marking": {
+   "type": "string",
+   "description": "painted flat on the roof"
+  },
+  "floors": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "$ref": "#/$defs/floor"
+   },
+   "description": "bottom up"
+  },
+  "roof": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "members": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/member"
+     }
+    },
+    "resources": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/resource"
+     }
+    }
+   }
+  },
+  "core": {
+   "type": "object",
+   "required": [
+    "label"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "label": {
+     "type": "string"
+    },
+    "sub": {
+     "type": "string"
+    }
+   }
+  },
+  "states": {
+   "type": "object",
+   "description": "the host's state words \u2192 the engine's tones (and an optional glyph)",
+   "additionalProperties": {
+    "type": "object",
+    "required": [
+     "tone"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "tone": {
+      "enum": [
+       "critical",
+       "warning",
+       "working",
+       "good",
+       "idle",
+       "off",
+       "done"
+      ]
+     },
+     "glyph": {
+      "enum": [
+       "play",
+       "ask",
+       "stop",
+       "check",
+       "cross",
+       "pause",
+       "dot"
+      ]
+     }
+    }
+   }
+  },
+  "words": {
+   "type": "object",
+   "required": [
+    "emptyDesk"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "emptyDesk": {
+     "type": "string"
+    },
+    "emptyDeskSub": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "$defs": {
+  "resource": {
+   "type": "object",
+   "required": [
+    "id",
+    "kind",
+    "label"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z][\\w-]*$"
+    },
+    "kind": {
+     "enum": [
+      "repo",
+      "worktrees",
+      "service",
+      "schedule",
+      "file",
+      "store"
+     ]
+    },
+    "label": {
+     "type": "string",
+     "description": "its name, as drawn"
+    },
+    "sub": {
+     "type": "string",
+     "description": "a second line, as drawn"
+    },
+    "state": {
+     "type": "string",
+     "description": "a state word the model's states maps"
+    }
+   }
+  },
+  "member": {
+   "type": "object",
+   "required": [
+    "id",
+    "name",
+    "role",
+    "state"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z][\\w-]*$"
+    },
+    "name": {
+     "type": "string"
+    },
+    "sub": {
+     "type": "string"
+    },
+    "role": {
+     "enum": [
+      "manager",
+      "member"
+     ]
+    },
+    "state": {
+     "type": "string",
+     "description": "a state word the model's states maps to a tone"
+    },
+    "mark": {
+     "type": "string",
+     "description": "the name of a mark the host registered, worn on the member's badge"
+    },
+    "plinth": {
+     "type": "string",
+     "description": "words on the member's plinth"
+    },
+    "kept": {
+     "type": "boolean"
+    },
+    "restarting": {
+     "type": "boolean"
+    },
+    "resources": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/resource"
+     }
+    }
+   }
+  },
+  "floor": {
+   "type": "object",
+   "required": [
+    "id",
+    "label"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z][\\w-]*$"
+    },
+    "label": {
+     "type": "string",
+     "description": "the floor's name, lettered along its slab's front edge"
+    },
+    "kind": {
+     "enum": [
+      "base",
+      "floor",
+      "remote"
+     ]
+    },
+    "state": {
+     "type": "string"
+    },
+    "manager": {
+     "description": "the floor's manager; null: an empty desk, drawn with words.emptyDesk",
+     "oneOf": [
+      {
+       "$ref": "#/$defs/member"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "members": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/member"
+     }
+    },
+    "resources": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/resource"
+     }
+    },
+    "problems": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  }
+ }
+}

@@ -13,3 +13,4 @@ export type { CompileOptions } from './compile.ts';
 export { renderSvg, renderAnimatedSvg } from './render.ts';
 export type { RenderSvgOptions, RenderAnimatedSvgOptions } from './render.ts';
 export type { Compiled, CompiledScene } from './compile.ts';
+export * as stack from './stack/index.ts';

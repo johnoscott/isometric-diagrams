@@ -1,0 +1,184 @@
+// (0.36.0) stack/1 (src/iso-systems/stack/): the model's checks; a drawing with no words but the model's; closed, only the
+// roof's names; one floor out just clear of the floor above; places kept when a member comes; the tones ranked and the floor
+// to open first; the sidebar mark. In Node; the live mount is in stack-chrome.test.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { checkStack, renderStackSvg, stackMarkSvg, pickInitialOpen, rankTone, stackTone, floorTone, StackModelError, type StackModel } from '../src/iso-systems/stack/index.ts';
+
+const read = (f: string) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+const THEME = read('themes/default.yaml');
+const MODEL = JSON.parse(read('test/fixtures/stack/neutral.stack.json')) as StackModel;
+const copy = (): StackModel => JSON.parse(JSON.stringify(MODEL));
+const texts = (svg: string) => [...svg.matchAll(/<(?:text|tspan)\b[^>]*>([^<]+)</g)].map(m => m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')).filter(t => t.trim());
+
+test('the model\'s checks: a good one has none; each fault is said where it is', () => {
+  assert.deepEqual(checkStack(MODEL), []);
+  const bad = copy() as unknown as Record<string, any>;
+  delete bad.words; bad.floors[2].members[0].state = 'Busy'; bad.floors[3].members[0].id = 'h-editor'; bad.states.Working.tone = 'happy';
+  const p = checkStack(bad).map(x => x.path);
+  for (const want of ['/words/emptyDesk', '/floors/2/members/0/state', '/floors/3/members/0/id', '/states/Working/tone']) assert.ok(p.includes(want), `${want} in ${p.join(', ')}`);
+  assert.throws(() => renderStackSvg(bad as unknown as StackModel, { theme: THEME }), StackModelError);
+});
+
+test('no words of its own: every word drawn is one of the model\'s', () => {
+  // every string in the model made a token of its own; the drawing may show only those
+  const tokens = new Set<string>(); let n = 0;
+  const tok = (v: unknown): unknown => typeof v === 'string' ? (tokens.add(`Z${++n}`), `Z${n}`) : Array.isArray(v) ? v.map(tok) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ['id', 'kind', 'role', 'state', 'tone', 'glyph', 'mark'].includes(k) ? x : tok(x)])) : v;
+  const m = tok(copy()) as StackModel;
+  for (const open of [undefined, 'diagrams', 'chat']) {
+    const svg = renderStackSvg(m, { theme: THEME, ...(open ? { open } : {}) });
+    const stray = texts(svg).filter(t => !tokens.has(t) && !/^\d+$/.test(t));
+    assert.deepEqual(stray, [], `open ${open}`);
+  }
+});
+
+test('closed, only the roof\'s names show; a floor out shows its own, moved just clear of the floor above (the pose\'s CSS)', () => {
+  const closed = renderStackSvg(MODEL, { theme: THEME });
+  for (const word of ['group manager', 'John', 'OUR GROUP · 3 WORKSPACES', '1 · DIAGRAMS', 'B · SERVICES AND SCHEDULES']) assert.ok(texts(closed).includes(word), word);
+  assert.ok(closed.includes('.st-lab2{opacity:0.000}') && closed.includes(`.st-lab${MODEL.floors.length}{opacity:1}`), 'closed: a floor\'s names hidden, the roof\'s shown');
+  assert.ok(/data-item="h-editor" data-part="label"/.test(closed) && /<g class="st-f2"><g class="st-lab2" data-item="h-editor"/.test(closed), 'a floor\'s names are drawn, tagged with their floor');
+  assert.equal((closed.match(/data-wall=/g) ?? []).length, MODEL.floors.length, 'every storey walled');
+  const open = renderStackSvg(MODEL, { theme: THEME, open: 'diagrams' });
+  // D − (storey − slab) = 8 − 1.4 = 6.6 toward the viewer: (−6.6·cos30·34, 6.6·0.5·34); its walls sunk by the headroom (1.4·34)
+  for (const rule of ['.st-f2{transform:translate(-194.3px,112.2px)}', '.st-drop2{transform:translate(0px,47.6px)}', '.st-lab2{opacity:1.000}', '.st-slot2{opacity:1.000}', '.st-lab3{opacity:0.000}', '.st-f3{transform:translate(0.0px,0.0px)}'])
+    assert.ok(open.includes(rule), rule);
+  assert.throws(() => renderStackSvg(MODEL, { theme: THEME, open: 'nowhere' }), /no floor "nowhere"/);
+  const chat = renderStackSvg(MODEL, { theme: THEME, open: 'chat' });
+  assert.ok(texts(chat).includes("manager's desk · empty") && texts(chat).includes('reports to the group manager') && chat.includes('.st-lab3{opacity:1.000}'), 'the empty desk, in the model\'s words');
+});
+
+test('drawers and all: every floor they move, by the pose; the frame has room for the furthest', () => {
+  const all = renderStackSvg(MODEL, { theme: THEME, opening: 'all', open: true });
+  const N = MODEL.floors.length;   // the roof's index
+  // all: floor k out by 6.6·(roof − k), the roof stays
+  for (let k = 0; k < N; k++) { const u = 6.6 * (N - k), x = (-u * Math.cos(Math.PI / 6) * 34).toFixed(1), y = (u * 0.5 * 34).toFixed(1); assert.ok(all.includes(`.st-f${k}{transform:translate(${x}px,${y}px)}`), `all: floor ${k}`); }
+  assert.ok(all.includes(`.st-f${N}{transform:translate(0.0px,0.0px)}`), 'the roof stays');
+  const drawers = renderStackSvg(MODEL, { theme: THEME, opening: 'drawers', open: true });
+  assert.ok(drawers.includes('.st-f0{transform:translate(0.0px,0.0px)}') && /\.st-f1\{transform:translate\(\d/.test(drawers), 'drawers: the base stays, the floors above go back (to the upper right)');
+  assert.equal(/st-slot\d/.test(drawers), false, 'drawers: no slot shells (nothing comes forward)');
+  const vb = (s: string) => s.match(/viewBox="[^"]*"/)![0];
+  assert.notEqual(vb(all), vb(renderStackSvg(MODEL, { theme: THEME })), 'all has a wider frame than one');
+  assert.throws(() => renderStackSvg(MODEL, { theme: THEME, open: true }), /true is for drawers and all/);
+});
+
+test('places are kept: a member added at the end moves no one', () => {
+  const more = copy();
+  more.floors[2].members!.push({ id: 'h-new', name: 'new', role: 'member', state: 'Working' });
+  const a = renderStackSvg(MODEL, { theme: THEME, open: 'diagrams' }), b = renderStackSvg(more, { theme: THEME, open: 'diagrams' });
+  const shape = (svg: string, id: string) => new RegExp(`data-item="${id}-plinth"[^>]*>([\\s\\S]*?)</g>`).exec(svg)?.[1];
+  for (const id of ['h-editor', 'h-motion', 'h-town']) assert.equal(shape(b, id), shape(a, id), id);
+  assert.ok(shape(b, 'h-new'), 'the new one is drawn');
+});
+
+test('tones ranked: the floor to open first, the stack\'s one tone', () => {
+  assert.equal(rankTone(['good', 'warning', 'working']), 'warning');
+  assert.equal(floorTone(MODEL, MODEL.floors[2]), 'warning');
+  assert.equal(pickInitialOpen(MODEL), 'diagrams', 'the floor that needs someone');
+  const worse = copy(); worse.floors[3].members![0].state = 'Failed';
+  assert.equal(pickInitialOpen(worse), 'chat', 'critical before warning');
+  const calm = copy(); calm.floors[2].members![1].state = 'Working';
+  assert.equal(pickInitialOpen(calm), undefined, 'nothing to open first');
+  assert.equal(stackTone(MODEL), 'warning');
+});
+
+test('the mark: bands and one dot in the most urgent tone; hidden from a screen reader unless titled', () => {
+  const mark = stackMarkSvg(MODEL);
+  assert.match(mark, /aria-hidden="true"/); assert.match(mark, /height="24"/);
+  assert.deepEqual([...mark.matchAll(/data-tone="([^"]+)"/g)].map(m => m[1]), ['warning']);
+  assert.equal(texts(mark).length, 0, 'no words');
+  assert.match(stackMarkSvg(MODEL, { title: 'Z', height: 20 }), /role="img" aria-label="Z"[^>]*>|height="20"/);
+});
+
+test('dark: the same drawing in the dark theme', () => {
+  const dark = renderStackSvg(MODEL, { theme: THEME, mode: 'dark' }), light = renderStackSvg(MODEL, { theme: THEME });
+  assert.notEqual(dark, light);
+  assert.deepEqual(texts(dark), texts(light));
+});
+
+test('the JSON Schema and checkStack agree: the fixture is good to both; each fault is a fault to both', async () => {
+  const { Ajv2020, AJV_OPTIONS } = await import('../src/iso-core/compile-schema.ts');
+  const schema = JSON.parse(read('src/iso-systems/stack/stack-1.schema.json'));
+  const valid = new Ajv2020(AJV_OPTIONS).compile(schema);
+  assert.equal(valid(MODEL), true, JSON.stringify(valid.errors));
+  const faults: ((m: Record<string, any>) => void)[] = [
+    m => { delete m.words; }, m => { delete m.states; }, m => { m.version = 2; }, m => { m.floors = []; },
+    m => { m.states.Working.tone = 'happy'; }, m => { m.floors[2].members[0].role = 'boss'; }, m => { m.floors[0].resources[0].kind = 'rocket'; },
+  ];
+  for (const f of faults) { const m = copy() as unknown as Record<string, any>; f(m); assert.equal(valid(m), false, String(f)); assert.ok(checkStack(m).length > 0, String(f)); }
+});
+
+test('the stack as one SVG that plays by itself, in each opening: the same poses, no script, at rest where it should be', async () => {
+  const { renderStackAnimatedSvg, openPose, stackDocument } = await import('../src/iso-systems/stack/index.ts');
+  const geo = stackDocument(MODEL).geo;
+  for (const opening of ['one', 'drawers', 'all'] as const) {
+    const r = renderStackAnimatedSvg(MODEL, { theme: THEME, opening });
+    assert.equal(/<script|href="http/i.test(r.svg), false, `${opening}: no script, nothing from outside`);
+    assert.ok(/@keyframes st-f\d+-t/.test(r.svg), `${opening}: floors move`);
+    assert.match(r.svg, /@media \(prefers-reduced-motion:reduce\)\{[^{]*\{animation:none!important\}\}/);
+    assert.ok(r.duration > 8000 && r.duration < 25000, `${opening}: ${r.duration} ms`);
+    // what reduced motion shows (the rules under the keyframes): one closed, the others open
+    const rest = opening === 'one' ? '.st-f2{transform:translate(0.0px,0.0px)}' : (() => { const p = openPose(geo, opening)[2].u, C = Math.cos(Math.PI / 6); return `.st-f2{transform:translate(${(-p * C * 34).toFixed(1)}px,${(p * 0.5 * 34).toFixed(1)}px)}`; })();
+    assert.ok(r.svg.includes(rest), `${opening}: rests ${rest}`);
+    // the hold reaches exactly the open pose: floor 2's furthest keyframe is its open pose's
+    const want = (opening === 'one' ? openPose(geo, 'one', 2) : openPose(geo, opening))[2].u, C = Math.cos(Math.PI / 6);
+    assert.ok(r.svg.includes(`transform:translate(${(-want * C * 34).toFixed(1)}px,${(want * 0.5 * 34).toFixed(1)}px)`), `${opening}: floor 2 reaches its open pose`);
+  }
+  assert.ok(renderStackAnimatedSvg(MODEL, { theme: THEME, cycle: ['chat'] }).duration < renderStackAnimatedSvg(MODEL, { theme: THEME }).duration, 'one: the host\'s cycle');
+});
+
+test('a block: its buildings stood on the plate in a row, each posed in its own scope; doors, the street, the kiosk', async () => {
+  const { renderBlockSvg, checkBlock, blockDrawing } = await import('../src/iso-systems/stack/index.ts');
+  const BLOCK = JSON.parse(readFileSync(new URL('./fixtures/stack/neutral.block.json', import.meta.url), 'utf8'));
+  assert.deepEqual(checkBlock(BLOCK), []);
+  const { geo } = blockDrawing(BLOCK);
+  assert.deepEqual(geo.stacks.map(s => s.id), ['ours', 'other'], 'the stack buildings, in order (the away ones are boxes on the plate)');
+  assert.ok(geo.stacks[1].at[0] > geo.stacks[0].at[0] + geo.stacks[0].geo.W, 'side by side, not overlapping');
+  // the street is as deep as a floor comes out: a floor out of a building ends at the street's far edge, short of the kiosk
+  const s0 = geo.stacks[0], out = s0.at[1] + s0.geo.D + (s0.geo.D - (s0.geo.H - s0.geo.T));
+  assert.ok(out <= geo.street[1] + 0.61 && out > geo.street[0], `a floor out ends over the street (${out.toFixed(2)} in ${geo.street.join('..')})`);
+  const closed = renderBlockSvg(BLOCK, { theme: THEME });
+  for (const word of ['our group', 'another group', 'group on another machine', 'group room', 'another block', 'group manager', 'shared defaults', 'OUR GROUP · 3 WORKSPACES', 'ANOTHER GROUP']) assert.ok(texts(closed).includes(word), word);
+  assert.equal((closed.match(/class="st-b st-b\d" data-building=/g) ?? []).length, 2);
+  // the buildings come before the doors in the blocks layer (a door stands in front of its building's face)
+  assert.ok(closed.indexOf('data-building="other"') < closed.indexOf('data-item="other-door"'), 'doors after the buildings');
+  assert.ok(closed.indexOf('data-item="gm-plinth"') < closed.indexOf('data-building="ours"'), 'across the street before the buildings (floors out pass over it)');
+  assert.ok(/data-ring="gm" data-tone="working"/.test(closed) && /class="st-under" data-item="gm"/.test(closed), 'the kiosk\'s members: their rings; their names under');
+  const open = renderBlockSvg(BLOCK, { theme: THEME, open: { building: 'other', floor: 'o-lanes' } });
+  assert.ok(open.includes('.st-b1 .st-f1{transform:translate(-194.3px,112.2px)}') && open.includes('.st-b0 .st-f2{transform:translate(0.0px,0.0px)}') && open.includes('.st-under{opacity:1}'), 'only that building\'s floor out');
+  const all = renderBlockSvg(BLOCK, { theme: THEME, opening: 'all', open: { building: 'ours' } });
+  assert.ok(all.includes('.st-under{opacity:0}') && all.includes('.st-b1 .st-f0{transform:translate(0.0px,0.0px)}'), 'all: ours a staircase over the street, the other closed, what is across unnamed');
+  assert.throws(() => renderBlockSvg(BLOCK, { theme: THEME, open: { building: 'away1', floor: 'x' } }), /no stack building "away1"/);
+  assert.throws(() => renderBlockSvg(BLOCK, { theme: THEME, open: { building: 'ours', floor: 'nowhere' } }), /no floor "nowhere" in "ours"/);
+  // the model's faults, by path: an id used in two buildings; a building that is neither a stack nor away
+  const twice = JSON.parse(JSON.stringify(BLOCK)); twice.buildings[1].stack.floors[0].members[0].id = 'h-editor';
+  assert.match(checkBlock(twice).map(p => `${p.path}: ${p.message}`).join('\n'), /\/buildings\/1\/stack\/floors\/0\/members\/0\/id: "h-editor" is used twice/);
+  const neither = JSON.parse(JSON.stringify(BLOCK)); delete neither.buildings[1].stack;
+  assert.match(checkBlock(neither)[0].message, /a stack .* or away: true/);
+});
+
+test('the block\'s JSON Schema and checkBlock agree: the fixture is good to both; each fault is a fault to both', async () => {
+  const { Ajv2020, AJV_OPTIONS } = await import('../src/iso-core/compile-schema.ts');
+  const { checkBlock } = await import('../src/iso-systems/stack/index.ts');
+  const valid = new Ajv2020(AJV_OPTIONS).compile(JSON.parse(read('src/iso-systems/stack/block-1.schema.json')));
+  const BLOCK = JSON.parse(read('test/fixtures/stack/neutral.block.json'));
+  assert.equal(valid(BLOCK), true, JSON.stringify(valid.errors));
+  const faults: ((m: Record<string, any>) => void)[] = [
+    m => { delete m.words; }, m => { m.buildings = []; }, m => { delete m.buildings[1].stack; }, m => { m.buildings[0].stack.floors[2].members[0].role = 'boss'; },
+    m => { m.kiosk.members[0].name = 3; }, m => { m.notices[0].label = undefined; }, m => { m.road = {}; },
+  ];
+  for (const f of faults) { const m = JSON.parse(JSON.stringify(BLOCK)); f(m); assert.equal(valid(m), false, String(f)); assert.ok(checkBlock(m).length > 0, String(f)); }
+});
+
+test('the export: no element takes two animations (an element matched by two animated rules plays only the later one)', async () => {
+  const { renderStackAnimatedSvg } = await import('../src/iso-systems/stack/index.ts');
+  for (const opening of ['one', 'drawers', 'all'] as const) {
+    const svg = renderStackAnimatedSvg(MODEL, { theme: THEME, opening }).svg;
+    const animated = new Set([...svg.matchAll(/(?:^|\})\.([\w-]+)\{animation:/g)].map(x => x[1]));
+    assert.ok(animated.size > 3, 'some rules animate');
+    for (const [, cls] of svg.matchAll(/<g class="([^"]+)"/g)) {
+      const both = cls.split(' ').filter(c => animated.has(c));
+      assert.ok(both.length <= 1, `${opening}: an element with ${both.join(' and ')}`);
+    }
+  }
+});

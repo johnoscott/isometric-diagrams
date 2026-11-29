@@ -1,0 +1,155 @@
+// (0.36.0) A stack mounted live in Chrome (src/iso-systems/stack/mount.ts): update(model) animates only what changed (its old
+// look fades off it), what came fades in and what went fades out, and nothing that stayed is touched; open and close; an
+// initial floor, the first of the host's that is a floor; the pose (6.6 out, names shown); clicks (select, open, ask the host),
+// Enter and Escape, the floors as buttons; setMode('all'); under reduced motion every change is at once. In the serial part.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bundlePage, drivePage } from './adapters/page-driver.ts';
+// @ts-ignore plain JS helper
+import { chromePath } from '../scripts/chrome.mjs';
+
+let chrome: string | undefined;
+try { chrome = chromePath(); } catch { chrome = undefined; }
+
+test('a stack live: update animates the difference only; opening, clicks and keys, setMode; reduced motion at once', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const js = (await bundlePage('test/adapters/stack-page.ts', ['../src/iso-systems/schema.json'])).outputFiles[0].contents;
+  const html = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} #s svg{width:900px;display:block}</style></head><body><div id="s"></div><script type="module" src="page.js"></script></body></html>';
+  for (const motion of ['no-preference', 'reduce']) await drivePage(chrome!, js, '__stack', async ({ ev, until, cdp }) => {
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] });
+    await until(`document.title === 'ready'`, 'the page');
+    // the first floor: the first of the host's ids that is a floor
+    const first = await ev<string | undefined>(`const S = window.__stack; window.m = S.model(); window.s = S.mount(document.getElementById('s'), m, { initialOpen: ['nowhere', 'diagrams'] }); return s.opened;`);
+    assert.equal(first, 'diagrams');
+    await ev(`await tick(1100);`);
+    const shown = (sel: string) => ev<number>(`return Number(getComputedStyle(document.querySelector('#s ${sel}')).opacity);`);
+    assert.equal(await shown('[data-item="h-motion"][data-part="label"]'), 1, 'the open floor shows its names');
+    assert.equal(await shown('[data-item="h-chat"][data-part="label"]'), 0, 'a closed one hides its own');
+    assert.match(await ev<string>(`return getComputedStyle(document.querySelector('#s .st-f2')).transform;`), /matrix\(1, 0, 0, 1, -194\.\d+, 112\.\d+\)/, 'out by 6.6, just clear of the floor above');
+    // one member's state changes: its ring and glyph change, and only they; nothing else is replaced or animated
+    const r = await ev<{ animated: string[]; ghosts: number; sameEditor: boolean; tone: string | null }>(`
+      const before = document.querySelector('#s [data-item="h-editor-plinth"]').outerHTML;
+      m.floors[2].members[1].state = 'Working'; s.update(m);
+      const anims = document.getElementById('s').getAnimations({ subtree: true });
+      const keys = anims.map(a => { const e = a.effect.target; return e.getAttribute('data-ring') ?? e.getAttribute('data-glyph') ?? e.getAttribute('data-item') ?? '?'; });
+      return { animated: [...new Set(keys)].sort(), ghosts: anims.length, sameEditor: document.querySelector('#s [data-item="h-editor-plinth"]').outerHTML === before, tone: document.querySelector('#s [data-ring="h-motion"]').getAttribute('data-tone') };`);
+    assert.equal(r.tone, 'working', 'drawn in its new tone');
+    assert.equal(r.sameEditor, true, 'what did not change is as it was');
+    if (motion === 'reduce') assert.equal(r.ghosts, 0, 'reduced motion: at once');
+    else assert.deepEqual(r.animated, ['h-motion'], 'only the changed member: its ring and glyph fade');
+    // a member comes and one goes: the one fades in, the other out; others stay put
+    const c = await ev<{ animated: string[]; same: boolean }>(`
+      const before = document.querySelector('#s [data-item="h-editor-plinth"]').outerHTML;
+      m.floors[2].members.splice(2, 1); m.floors[2].members.push({ id: 'h-new', name: 'new', role: 'member', state: 'Ready' }); s.update(m);
+      const keys = document.getElementById('s').getAnimations({ subtree: true }).map(a => { const e = a.effect.target; return (e.getAttribute('data-item') ?? e.getAttribute('data-ring') ?? e.getAttribute('data-glyph') ?? '?').replace(/-(plinth|badge)$/, ''); });
+      return { animated: [...new Set(keys)].sort(), same: document.querySelector('#s [data-item="h-editor-plinth"]').outerHTML === before };`);
+    assert.equal(c.same, true, 'the editor stays where it was');
+    if (motion !== 'reduce') { assert.ok(c.animated.includes('h-new'), 'the new one fades in'); assert.ok(c.animated.includes('h-town'), 'the one that went fades out'); assert.ok(!c.animated.includes('h-editor'), 'the editor is not animated'); }
+    // clicks: a member selects; a floor opens; a second click on the open floor asks the host; keys: Enter, Escape
+    const k = await ev<{ selected: string[]; opened: string[]; after: string | undefined; esc: string | null; key: string | undefined }>(`
+      window.sel = []; window.ope = []; s.dispose();
+      window.s = __stack.mount(document.getElementById('s'), m, { onSelect: id => sel.push(id), onOpen: id => ope.push(id), move: 50 });
+      document.querySelector('#s [data-item="h-editor"][data-part="block"] *').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      const chat = document.querySelector('#s [data-item="chat"][data-part="block"]');
+      chat.querySelector('*').dispatchEvent(new MouseEvent('click', { bubbles: true })); await tick(120);
+      const after = s.opened;
+      chat.querySelector('*').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      chat.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick(120);
+      const esc = s.opened ?? null;
+      const lobby = document.querySelector('#s [data-item="diagrams"][data-part="block"]'); lobby.focus();
+      lobby.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await tick(120);
+      return { selected: sel, opened: ope, after, esc, key: s.opened };`);
+    assert.deepEqual(k, { selected: ['h-editor'], opened: ['chat'], after: 'chat', esc: null, key: 'diagrams' });
+    assert.deepEqual(await ev<string[]>(`return [...document.querySelectorAll('#s [role="button"]')].map(e => e.getAttribute('aria-label'));`), ['B · SERVICES AND SCHEDULES', 'G · LOBBY', '1 · DIAGRAMS', '2 · CHAT', '3 · ACCEPTANCE · DOWN'], 'the floors as buttons, bottom up, named by their lettering');
+    // setMode('all'): the staircase, every floor below the roof out (the base furthest), the roof where it was
+    const all = await ev<{ mode: string; base: string; roof: string }>(`s.setMode('all'); await tick(${motion === 'reduce' ? 50 : 1700});
+      const tf = sel => getComputedStyle(document.querySelector('#s ' + sel)).transform;
+      return { mode: s.mode, base: tf('.st-f0'), roof: tf('.st-f5') };`);
+    assert.equal(all.mode, 'all'); assert.match(all.base, /matrix\(1, 0, 0, 1, -971\.\d+, 561(\.\d+)?\)/, 'the base out by 6.6 × 5'); assert.match(all.roof, /none|matrix\(1, 0, 0, 1, 0, 0\)/);
+    if (motion === 'reduce') assert.equal(await ev<number>(`s.close(); return document.getElementById('s').getAnimations({ subtree: true }).length;`), 0, 'reduced motion: nothing moves, it is there');
+    await ev(`s.dispose();`);
+    assert.equal(await ev<string>(`return document.getElementById('s').innerHTML;`), '');
+  }, '1000,1000', { html, csp: null });
+});
+
+// (0.38.0) A block live (src/iso-systems/stack/block-mount.ts): one building open at a time, each building posed in its own
+// scope; a click on another building's floor moves the opening there; a second click asks the host with both ids; a member
+// across the street selects; update keeps the opening and fades only what changed; setMode('all') hides what is across the
+// street while the staircase is out over it; Escape closes.
+test('a block live: one building open at a time, clicks across buildings and the street, update, setMode', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const js = (await bundlePage('test/adapters/stack-page.ts', ['../src/iso-systems/schema.json'])).outputFiles[0].contents;
+  const html = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} #b svg{width:1400px;display:block}</style></head><body><div id="b"></div><script type="module" src="page.js"></script></body></html>';
+  for (const motion of ['no-preference', 'reduce']) await drivePage(chrome!, js, '__stack', async ({ ev, until, cdp }) => {
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] });
+    await until(`document.title === 'ready'`, 'the page');
+    const tf = (b: number, k: number) => `getComputedStyle(document.querySelector('#b .st-b${b} .st-f${k}')).transform`;
+    const r = await ev<Record<string, unknown>>(`
+      window.sel = []; window.ope = [];
+      const S = window.__stack; window.m = S.block();
+      window.b = S.mountBlock(document.getElementById('b'), m, { initialOpen: { building: 'ours', floor: 'diagrams' }, move: 50, onSelect: id => sel.push(id), onOpen: (x, f) => ope.push(x + '/' + f) });
+      await tick(200);
+      const first = { opened: b.opened, ours: ${tf(0, 2)}, other: ${tf(1, 0)} };
+      // a floor of the other building: the opening moves there
+      document.querySelector('#b [data-building="other"] [data-item="o-lanes"][data-part="block"] *').dispatchEvent(new MouseEvent('click', { bubbles: true })); await tick(200);
+      const moved = { opened: b.opened, ours: ${tf(0, 2)}, other: ${tf(1, 1)} };
+      document.querySelector('#b [data-building="other"] [data-item="o-lanes"][data-part="block"] *').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      document.querySelector('#b [data-item="gm"] *').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      document.querySelector('#b [data-building="ours"] [data-item="h-editor"] *').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return { first, moved, sel, ope, buttons: [...document.querySelectorAll('#b [role="button"]')].map(e => e.getAttribute('aria-label')) };`);
+    assert.deepEqual((r.first as Record<string, unknown>).opened, { building: 'ours', floor: 'diagrams' });
+    assert.match((r.first as Record<string, string>).ours, /matrix\(1, 0, 0, 1, -194\.\d+, 112\.\d+\)/, 'ours: its floor 2 out by 6.6');
+    assert.match((r.first as Record<string, string>).other, /none|matrix\(1, 0, 0, 1, 0, 0\)/, 'the other building closed');
+    assert.deepEqual((r.moved as Record<string, unknown>).opened, { building: 'other', floor: 'o-lanes' });
+    assert.match((r.moved as Record<string, string>).ours, /none|matrix\(1, 0, 0, 1, 0, 0\)/, 'ours closed again');
+    assert.match((r.moved as Record<string, string>).other, /matrix\(1, 0, 0, 1, -194\.\d+, 112\.\d+\)/, 'the other building\'s floor out');
+    assert.deepEqual(r.ope, ['other/o-lanes'], 'a second click asks the host, with the building');
+    assert.deepEqual(r.sel, ['gm', 'h-editor'], 'members across the street and in a building select');
+    assert.deepEqual((r.buttons as string[]).slice(0, 2), ['our group: B · SERVICES AND SCHEDULES', 'our group: G · LOBBY'], 'the floors as buttons, building by building, bottom up');
+    assert.equal((r.buttons as string[]).at(-1), 'another group: 2 · LANES');
+    // update: the opening is kept; only the changed member fades
+    const u = await ev<{ opened: unknown; animated: string[] }>(`
+      m.buildings[1].stack.floors[1].members[0].state = 'Needs you'; b.update(m);
+      const anims = document.getElementById('b').getAnimations({ subtree: true }).filter(a => a.effect.getKeyframes().some(k => 'opacity' in k));
+      return { opened: b.opened, animated: [...new Set(anims.map(a => { const e = a.effect.target; return e.getAttribute('data-ring') ?? e.getAttribute('data-glyph') ?? e.getAttribute('data-item') ?? '?'; }))].sort() };`);
+    assert.deepEqual(u.opened, { building: 'other', floor: 'o-lanes' });
+    if (motion === 'reduce') assert.deepEqual(u.animated, []); else assert.deepEqual(u.animated, ['o-h2']);
+    // all: the building that was open opens as a staircase; what is across the street loses its names
+    const a = await ev<{ mode: string; opened: unknown; base: string; under: number; esc: unknown }>(`
+      b.setMode('all'); await tick(${motion === 'reduce' ? 50 : 1500});
+      const out = { mode: b.mode, opened: b.opened, base: ${tf(1, 0)}, under: Number(getComputedStyle(document.querySelector('#b .st-under')).opacity) };
+      document.querySelector('#b [data-building="other"] [data-item="o-design"][data-part="block"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick(100);
+      return { ...out, esc: b.opened ?? null };`);
+    assert.equal(a.mode, 'all'); assert.deepEqual(a.opened, { building: 'other' });
+    assert.match(a.base, /matrix\(1, 0, 0, 1, -388\.\d+, 224\.\d+\)/, 'the other building\'s base out by 6.6 × 2');
+    assert.equal(a.under, 0, 'across the street, unnamed under the staircase');
+    assert.equal(a.esc, null, 'Escape closes');
+    if (motion === 'reduce') assert.equal(await ev<number>(`b.open('ours'); return document.getElementById('b').getAnimations({ subtree: true }).length;`), 0);
+    await ev(`b.dispose();`);
+  }, '1400,1200', { html, csp: null });
+});
+
+// (0.38.0) The stack's export playing in Chrome: as a floor comes out, the names on it come with it (an element matched by two
+// animated rules plays only the later one, which once left the names behind); under reduced motion nothing plays.
+test('the stack exported: a floor\'s names move with it while it plays', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const { renderStackAnimatedSvg } = await import('../src/iso-systems/stack/index.ts');
+  const { readFileSync } = await import('node:fs');
+  const MODEL = JSON.parse(readFileSync(new URL('./fixtures/stack/neutral.stack.json', import.meta.url), 'utf8'));
+  const THEME = readFileSync(new URL('../themes/default.yaml', import.meta.url), 'utf8');
+  const { svg, duration } = renderStackAnimatedSvg(MODEL, { theme: THEME, opening: 'one' });
+  const js = new TextEncoder().encode('document.title = "ready"; window.__none = {};');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} svg{width:900px;display:block}</style></head><body>${svg}<script type="module" src="page.js"></script></body></html>`;
+  for (const motion of ['no-preference', 'reduce']) await drivePage(chrome!, js, '__none', async ({ ev, until, cdp }) => {
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] });
+    await until(`document.title === 'ready'`, 'the page');
+    const r = await ev<{ n: number; plate: number; label: number }>(`
+      const anims = document.getAnimations(), at = t => { for (const a of anims) { a.pause(); a.currentTime = t; } };
+      const plate = document.querySelector('[data-item="diagrams"][data-part="block"]'), label = document.querySelector('[data-item="h-editor"][data-part="label"]');
+      const x = e => e.getBoundingClientRect().left;
+      at(0); const p0 = x(plate), l0 = x(label);
+      let best = { plate: 0, label: 0 };
+      for (let t = 0; t < ${duration}; t += 250) { at(t); const d = x(plate) - p0; if (Math.abs(d) > Math.abs(best.plate)) best = { plate: d, label: x(label) - l0 }; }
+      return { n: anims.length, ...best };`);
+    if (motion === 'reduce') { assert.equal(r.n, 0, 'reduced motion: nothing plays'); return; }
+    assert.ok(r.n > 0 && r.plate < -40, `the floor comes out (${r.plate.toFixed(1)} px)`);
+    assert.ok(Math.abs(r.label - r.plate) < 0.5, `its names with it (${r.label.toFixed(1)} px against ${r.plate.toFixed(1)} px)`);
+  }, '1000,1000', { html, csp: null });
+});

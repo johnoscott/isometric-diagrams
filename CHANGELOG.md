@@ -2,6 +2,33 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.38.0 — a block of stacks
+
+**0.36.0 and 0.37.0 were not published on their own: they are released together in 0.38.0**, so 0.38.0 carries stacks
+(0.36.0), how a stack opens (0.37.0) and the block (below).
+
+- **`block/1`**: several stacks on one block (buildings along a street, a kiosk and notices across it, a road off the end),
+  drawn by **`renderBlockSvg`** and live with **`mountBlock`**; each building opens in the stack's own ways, one at a time.
+
+## 0.37.0 — how a stack opens: one floor, drawers, all; clicks and keys; the stack that plays by itself
+
+*Not published on its own: released in 0.38.0.*
+
+- **Three openings**, `one` (a floor out, just clear of the floor above, its walls sinking), `drawers` and `all`, shared by
+  `renderStackSvg`, `mountStack` and the new **`renderStackAnimatedSvg`** (one SVG that plays by itself).
+- The live stack answers clicks (`onSelect`, `onOpen` on a second click) and keys (the floors are buttons: Enter, Space,
+  Escape); `setMode`. The docs site has a Stacks page.
+
+## 0.36.0 — stacks: a building of floors from a plain model
+
+*Not published on its own: released in 0.38.0.*
+
+- **`systems.stack`** (also `/stack`): a stack of floors drawn from a plain model a host builds (`stack/1`, with its JSON Schema
+  and `checkStack`): lettered slabs, members on plinths with their resources, an empty desk in the model's words, seamless walls,
+  a core, the roof's marking. The engine has no words of its own: the host maps its state words to the engine's tones.
+- `renderStackSvg` (closed, or one floor out), `stackMarkSvg` (the 24 px sidebar mark), `mountStack` (live; `update(model)`
+  animates only the difference), `pickInitialOpen`. See docs/STACK.md.
+
 ## 0.35.0 — one SVG that plays by itself, and a moved thing carries what it holds
 
 - **`systems.renderAnimatedSvg(yaml, { theme })`**: a diagram's motion (its own document, or its steps as the page's player plays them)

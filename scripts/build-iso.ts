@@ -225,6 +225,8 @@ function packageIso(out: string, registry: Registry) {
       './motion': { types: './types/iso-objects/motion-entry.d.ts', source: './src/iso-objects/motion-entry.ts', default: './js/iso-objects/motion-entry.js' },
       // 0.16.0: the transport (one module), and the player: <isometric-diagram>, as a module and as a script's own name
       './transport': { types: './types/iso-viewer/transport.d.ts', source: './src/iso-viewer/transport.ts', default: './js/iso-viewer/transport.js' },
+      // 0.36.0: stack/1, a stack of floors from a host's plain model (the module and what it needs, as /motion)
+      './stack': { types: './types/iso-systems/stack/index.d.ts', source: './src/iso-systems/stack/index.ts', default: './js/iso-systems/stack/index.js' },
       './player': { types: './types/player/isometric-diagram.d.ts', default: `./${PLAYER_FILE}` }, [`./${PLAYER_FILE}`]: `./${PLAYER_FILE}`,
       // 0.17.0: the drawing in a Remotion video; react and remotion are the host's own
       './remotion': { types: './types/remotion/entry.d.ts', default: `./${REMOTION_FILE}` }, ...moduleExports(), './assets/*': './assets/*', './package.json': './package.json' },

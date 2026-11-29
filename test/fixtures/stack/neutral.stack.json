@@ -1,0 +1,208 @@
+{
+ "version": 1,
+ "id": "group",
+ "marking": "OUR GROUP · 3 WORKSPACES",
+ "core": {
+  "label": "group room",
+  "sub": "the lift"
+ },
+ "states": {
+  "Working": {
+   "tone": "working",
+   "glyph": "play"
+  },
+  "Needs you": {
+   "tone": "warning",
+   "glyph": "ask"
+  },
+  "Ready": {
+   "tone": "good",
+   "glyph": "check"
+  },
+  "Stopped": {
+   "tone": "off",
+   "glyph": "stop"
+  },
+  "Failed": {
+   "tone": "critical",
+   "glyph": "cross"
+  },
+  "Down": {
+   "tone": "off"
+  }
+ },
+ "words": {
+  "emptyDesk": "manager's desk · empty",
+  "emptyDeskSub": "reports to the group manager"
+ },
+ "floors": [
+  {
+   "id": "base",
+   "label": "B · SERVICES AND SCHEDULES",
+   "kind": "base",
+   "resources": [
+    {
+     "id": "edsrv",
+     "kind": "service",
+     "label": "editor server"
+    },
+    {
+     "id": "townsrv",
+     "kind": "service",
+     "label": "town server"
+    },
+    {
+     "id": "spaceed",
+     "kind": "service",
+     "label": "space editor"
+    },
+    {
+     "id": "chatsrv",
+     "kind": "service",
+     "label": "chat server"
+    },
+    {
+     "id": "sched",
+     "kind": "schedule",
+     "label": "schedule",
+     "sub": "every 15 min"
+    }
+   ]
+  },
+  {
+   "id": "lobby",
+   "label": "G · LOBBY",
+   "resources": [
+    {
+     "id": "defaults",
+     "kind": "file",
+     "label": "shared defaults",
+     "sub": "headless shell only · helpers never push"
+    }
+   ]
+  },
+  {
+   "id": "diagrams",
+   "label": "1 · DIAGRAMS",
+   "manager": {
+    "id": "mgr1",
+    "name": "manager",
+    "role": "manager",
+    "state": "Working",
+    "resources": [
+     {
+      "id": "r-diag",
+      "kind": "repo",
+      "label": "diagrams repo"
+     },
+     {
+      "id": "wt",
+      "kind": "worktrees",
+      "label": "worktrees"
+     }
+    ]
+   },
+   "members": [
+    {
+     "id": "h-editor",
+     "name": "editor",
+     "role": "member",
+     "state": "Working",
+     "resources": [
+      {
+       "id": "r-editor",
+       "kind": "repo",
+       "label": "editor repo"
+      }
+     ]
+    },
+    {
+     "id": "h-motion",
+     "name": "motion",
+     "role": "member",
+     "state": "Needs you",
+     "resources": [
+      {
+       "id": "r-motion",
+       "kind": "repo",
+       "label": "motion repo"
+      }
+     ]
+    },
+    {
+     "id": "h-town",
+     "name": "town",
+     "role": "member",
+     "state": "Stopped",
+     "resources": [
+      {
+       "id": "r-town",
+       "kind": "repo",
+       "label": "town repo"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "chat",
+   "label": "2 · CHAT",
+   "manager": null,
+   "members": [
+    {
+     "id": "h-chat",
+     "name": "chat developer",
+     "role": "member",
+     "state": "Ready",
+     "resources": [
+      {
+       "id": "r-chat",
+       "kind": "repo",
+       "label": "chat repo"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "acceptance",
+   "label": "3 · ACCEPTANCE · DOWN",
+   "state": "Down",
+   "members": [
+    {
+     "id": "scorer",
+     "name": "scorer",
+     "role": "member",
+     "state": "Stopped",
+     "sub": "(group manager)"
+    }
+   ]
+  }
+ ],
+ "roof": {
+  "members": [
+   {
+    "id": "gm",
+    "name": "group manager",
+    "role": "manager",
+    "state": "Working",
+    "sub": "superadmin",
+    "resources": [
+     {
+      "id": "r-records",
+      "kind": "repo",
+      "label": "records repo",
+      "sub": "board · diary · records"
+     }
+    ]
+   },
+   {
+    "id": "john",
+    "name": "John",
+    "role": "member",
+    "state": "Ready",
+    "sub": "owner"
+   }
+  ]
+ }
+}

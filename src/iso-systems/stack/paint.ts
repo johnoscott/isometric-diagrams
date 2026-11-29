@@ -1,0 +1,149 @@
+// (0.36.0) What the engine draws of a stack, finished: the paint order (bottom up, floor by floor: right for the stack closed
+// and for a floor out in front), each floor's lettering along its slab's edge, walls in exactly the slab's colours (seamless),
+// the roof's marking painted flat, the members' state rings and glyphs, and one floor drawn out (`open`), its slot closed by a
+// dark shell. Pure string work on the engine's SVG: no DOM.
+
+import { iso } from '../../iso-core/kernel.ts';
+import type { StackGeometry } from './layout.ts';
+import type { StackModel, Tone } from './model.ts';
+import { closedPose, poseCss, reach, slotDepths, type Pose, type StackMode } from './pose.ts';
+
+/** a tone's colour: the host's CSS custom property, else this */
+export const TONE_COLOURS: Record<Tone, string> = { critical: '#d64545', warning: '#e8a33a', working: '#2f9e6a', good: '#2f9e6a', idle: '#9aa0ab', off: '#6b6f78', done: '#5b7fd1' };
+const tone = (t: string) => `var(--stack-tone-${t},${TONE_COLOURS[t as Tone] ?? '#9aa0ab'})`;
+/** (0.38.0) a member's state ring (round its avatar's foot) and glyph, for things that stand outside a stack (a block's kiosk) */
+export function ringAndGlyph(id: string, at: [number, number, number], t: string, g: string | undefined, cls = ''): { ring: string; glyph: string } {
+  const [x, y, z] = at, rx = 1.3 * C * S, ry = rx * 0.58, c = iso(x, y, z), k = cls ? `${cls} ` : '';
+  const ring = `<g class="${k}st-ring" data-ring="${esc(id)}" data-tone="${t}"><ellipse cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="none" style="stroke:${tone(t)}" stroke-width="3.5"${t === 'off' ? ' stroke-dasharray="3 4"' : t === 'working' ? ' stroke-dasharray="9 5"' : ''}/></g>`;
+  if (!g) return { ring, glyph: '' };
+  const q = iso(x + 0.75, y - 0.55, z + 1.6);
+  return { ring, glyph: `<g class="${k}st-glyph" data-glyph="${esc(id)}"><circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="9" style="fill:${tone(t)}" stroke="#fff" stroke-width="2"/>${glyph(g, q[0], q[1])}</g>` };
+}
+const S = 34, C = Math.cos(Math.PI / 6);
+const pts = (...ps: [number, number, number][]) => ps.map(p => iso(...p)).map(q => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join(' ');
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** the groups (one per wrapper) of the engine's blocks layer, whole */
+export function groupsOf(s: string): { at: number; end: number; text: string; id: string; part: string }[] {
+  const out: { at: number; end: number; text: string; id: string; part: string }[] = [];
+  let j = 0;
+  for (;;) {
+    const a = s.indexOf('<g data-item="', j); if (a < 0) break;
+    let depth = 0, k = a;
+    for (;;) { const o = s.indexOf('<g', k), c = s.indexOf('</g>', k); if (o !== -1 && o < c) { depth++; k = o + 2; } else { depth--; k = c + 4; if (depth === 0) break; } }
+    const head = s.slice(a, s.indexOf('>', a));
+    out.push({ at: a, end: k, text: s.slice(a, k), id: /data-item="([^"]*)"/.exec(head)![1], part: /data-part="([^"]*)"/.exec(head)?.[1] ?? '' });
+    j = k;
+  }
+  return out;
+}
+
+export interface PaintOptions {
+  walls?: boolean;
+  /** how the stack opens: slot shells are drawn for it, and the frame has room for its furthest pose (default 'one') */
+  mode?: StackMode;
+  /** the pose drawn, as CSS rules inside the SVG (default: closed). Live hosts leave it out and pose the classes themselves */
+  pose?: Pose | false;
+}
+
+/** The stack, posable: every floor's things tagged st-f<k> (its move), its walls st-drop<k> (their sinking), its names and
+ *  glyphs st-lab<k>, its slot shell st-slot<k>; and a pose's CSS (closed by default) inside. */
+export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: PaintOptions = {}): string {
+  const { W, D, T, H, Z, floors } = geo, N = floors.length, ROOF = N - 1, mode = o.mode ?? 'one';
+  const floorOf = (id: string) => (Object.hasOwn(geo.floorOf, id) ? geo.floorOf[id] : -1);
+  const depth = slotDepths(geo, mode);
+
+  // ---- the blocks: regrouped bottom up, each floor's slot shell, plate, lettering, its rings and contents, then its walls ----
+  const b0 = svg.indexOf('<g class="g-blocks">') + '<g class="g-blocks">'.length, b1 = svg.indexOf('<g class="g-air">') - 4;
+  const groups = groupsOf(svg.slice(b0, b1));
+  const bucket = new Map<number, string[]>();
+  const slab: Record<number, { lft: string; rgt: string; ink: string }> = {};
+  for (const g of groups) {
+    const k = floorOf(g.id);
+    if (floors.includes(g.id)) { const l = /class="lft" fill="([^"]+)" stroke="([^"]+)"/.exec(g.text), r = /class="rgt" fill="([^"]+)"/.exec(g.text); if (l && r) slab[k] = { lft: l[1], rgt: r[1], ink: l[2] }; }
+    const cls = k >= 0 ? ` class="st-f${k}"` : '';
+    let text = g.text.replace(/^<g data-item=/, `<g${cls} data-item=`);
+    // a ring under each member's avatar, just after its plinth (it lies on the plinth's top)
+    const av = g.id.endsWith('-plinth') ? geo.avatars[g.id.slice(0, -7)] : undefined;
+    if (av) {
+      const [x, y, z] = av.at, rx = 1.3 * C * S, ry = rx * 0.58, c = iso(x, y, z);   // wider than the avatar's own plate
+      text += `<g class="st-f${k} st-ring" data-ring="${esc(g.id.slice(0, -7))}" data-tone="${av.tone}"><ellipse cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="none" style="stroke:${tone(av.tone)}" stroke-width="3.5"${av.tone === 'off' ? ' stroke-dasharray="3 4"' : av.tone === 'working' ? ' stroke-dasharray="9 5"' : ''}/></g>`;
+    }
+    const list = bucket.get(k) ?? bucket.set(k, []).get(k)!;
+    // the plate first, then its lettering, then what stands on it (in the engine's order)
+    if (floors.includes(g.id)) list.unshift(text, lettering(k)); else list.push(text);
+  }
+  function lettering(k: number): string {
+    if (k === ROOF) return '';
+    const f = m.floors[k], s = slab[k], ink = s && lightness(s.lft) > 0.6 ? '#2a2c33' : '#ffffff';
+    const [tx, ty] = iso(0.45, D, Z[k] + 0.27);
+    const size = Math.min(T * S * 0.72, ((W - 1.2) * S) / Math.max(1, f.label.length * 0.66));
+    return `<g class="st-f${k}"><text transform="matrix(${C.toFixed(4)} 0.5 0 1 ${tx.toFixed(1)} ${ty.toFixed(1)})" font-size="${size.toFixed(1)}px" font-weight="800" letter-spacing="1" fill="${ink}" font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif">${esc(f.label)}</text>${f.problems ? badge(k, f.problems) : ''}</g>`;
+  }
+  function badge(k: number, n: number): string {
+    const [x, y] = iso(W - 0.6, D, Z[k] + T / 2);
+    return `<g class="st-problems"><circle cx="${(x - 14).toFixed(1)}" cy="${y.toFixed(1)}" r="11" style="fill:${tone('critical')}"/><text x="${(x - 14).toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-size="12px" font-weight="800" fill="#fff" font-family="Inter, system-ui, sans-serif">${n}</text></g>`;
+  }
+  /** a storey's walls in exactly its slab's colours, seamless; they sink into the slab (st-drop<k>) inside a clip of their own shape */
+  function walls(k: number): string {
+    const s = slab[k]; if (!s || k === ROOF) return '';
+    const z0 = Z[k] + T - 0.04, z1 = Z[k] + H, front = pts([0, D, z0], [W, D, z0], [W, D, z1], [0, D, z1]), side = pts([W, 0, z0], [W, D, z0], [W, D, z1], [W, 0, z1]);
+    const edges = ([[[0, D, z0], [0, D, z1]], [[W, D, z0], [W, D, z1]], [[W, 0, z0], [W, 0, z1]]] as [number, number, number][][]).map(([p, q]) => `<polyline points="${pts(p, q)}" fill="none" stroke="${s.ink}" stroke-width=".8"/>`).join('');
+    const id = `${esc(m.id)}-wc${k}`;
+    return `<g class="st-f${k} st-wall" data-wall="${esc(floors[k])}"><clipPath id="${id}"><polygon points="${front}"/><polygon points="${side}"/></clipPath><g clip-path="url(#${id})"><g class="st-drop${k}"><polygon points="${front}" fill="${s.lft}"/><polygon points="${side}" fill="${s.rgt}"/>${edges}</g></g></g>`;
+  }
+  /** the dark shell of a floor's place, shown while it is out toward the viewer (the floor under it never shows) */
+  function slot(k: number): string {
+    const u = depth[k]; if (u === undefined) return '';
+    const z0 = Z[k], z1 = Z[k] + (k < ROOF ? H : T);
+    return `<g class="st-slot st-slot${k}"><polygon points="${pts([0, 0, z0], [W, 0, z0], [W, u, z0], [0, u, z0])}" fill="#3b3e47"/><polygon points="${pts([W, 0, z0], [W, u, z0], [W, u, z1], [W, 0, z1])}" fill="#2d3038" stroke="#4a4c55" stroke-width=".8"/></g>`;
+  }
+  function marking(): string {
+    const [x0, y0, x1, y1] = geo.band, len = Math.max(1, m.marking.length), size = Math.min((y1 - y0) * 0.8, (x1 - x0) / (len * 0.66));
+    const [tx, ty] = iso(x0, y1 - (y1 - y0 - size) / 2, Z[ROOF] + T);
+    return `<g class="st-f${ROOF} st-marking"><text transform="matrix(${C.toFixed(4)} 0.5 ${(-C).toFixed(4)} 0.5 ${tx.toFixed(1)} ${ty.toFixed(1)})" font-size="${(size * S).toFixed(1)}px" font-weight="800" letter-spacing="2" fill="#4a4740" fill-opacity=".82" font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif">${esc(m.marking)}</text></g>`;
+  }
+  const roofList = bucket.get(ROOF) ?? [];
+  roofList.splice(2, 0, marking());   // after the roof's plate and its (empty) lettering
+  let blocks = (bucket.get(-1) ?? []).join('');
+  for (let k = 0; k < N; k++) blocks += slot(k) + (bucket.get(k) ?? []).join('') + (o.walls ? walls(k) : '');
+  let out = svg.slice(0, b0) + blocks + svg.slice(b1);
+
+  // ---- the labels and glyphs: each floor's tagged st-lab<k> (a pose shows them as its floor opens; the roof's always), inside
+  //      a group of its own tagged st-f<k> (its move): one animated class to an element, or the later animation is all that plays ----
+  const l0 = out.indexOf('<g class="g-labels">') + '<g class="g-labels">'.length, l1 = out.indexOf('<g class="g-marks">') - 4;
+  const keep = groupsOf(out.slice(l0, l1)).map(g => { const k = floorOf(g.id); return k >= 0 ? `<g class="st-f${k}">${g.text.replace(/^<g data-item=/, `<g class="st-lab${k}" data-item=`)}</g>` : g.text; });
+  let glyphs = '';
+  for (const [id, a] of Object.entries(geo.avatars)) {
+    if (!a.glyph) continue;
+    const c = iso(a.at[0] + 0.75, a.at[1] - 0.55, a.at[2] + 1.6);
+    glyphs += `<g class="st-f${a.floor}"><g class="st-lab${a.floor} st-glyph" data-glyph="${esc(id)}"><circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="9" style="fill:${tone(a.tone)}" stroke="#fff" stroke-width="2"/>${glyph(a.glyph, c[0], c[1])}</g></g>`;
+  }
+  out = out.slice(0, l0) + keep.join('') + glyphs + out.slice(l1);
+
+  // ---- the pose (closed unless said), and room in the frame for the mode's furthest ----
+  if (o.pose !== false) out = out.replace(/(<svg[^>]*>)/, `$1<style>${poseCss(geo, o.pose ?? closedPose(geo), mode)}</style>`);
+  const [l, d, r, u] = reach(geo, mode);
+  return out.replace(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/, (_, x, y, w, h) => `viewBox="${(+x - l).toFixed(0)} ${(+y - u).toFixed(0)} ${(+w + l + r).toFixed(0)} ${(+h + d + u).toFixed(0)}"`);
+}
+
+function glyph(g: string, x: number, y: number): string {
+  const p = (d: string) => `<path d="${d}" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"/>`;
+  switch (g) {
+    case 'play': return `<path d="M-2.5 -4 L 4 0 L-2.5 4 Z" fill="#fff" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"/>`;
+    case 'ask': return p('M0 -4.5 V1') + `<circle cx="${x.toFixed(1)}" cy="${(y + 4).toFixed(1)}" r="1.3" fill="#fff"/>`;
+    case 'stop': return `<rect x="${(x - 3.5).toFixed(1)}" y="${(y - 3.5).toFixed(1)}" width="7" height="7" fill="#fff"/>`;
+    case 'check': return p('M-4 0 L-1 3 L 4 -3');
+    case 'cross': return p('M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5');
+    case 'pause': return p('M-2 -4 V4 M2 -4 V4');
+    default: return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5" fill="#fff"/>`;
+  }
+}
+/** a colour's lightness as the eye sees it, 0 to 1 (hex or hsl as the engine writes them) */
+function lightness(c: string): number {
+  const h = /^#([0-9a-f]{6})$/i.exec(c);
+  // perceived (Rec. 709 luma), so a mid blue takes white letters and a beige dark ones
+  if (h) { const n = parseInt(h[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; }
+  const l = /hsl\([^,]+,[^,]+,\s*([\d.]+)%\)/.exec(c);
+  return l ? Number(l[1]) / 100 : 0.5;
+}

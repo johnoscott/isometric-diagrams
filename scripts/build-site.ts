@@ -34,6 +34,7 @@ export const DOCS: [string, string, string, string][] = [
   ['docs/ASSETS.md', 'assets', 'Assets', 'Every node and region kind with a picture; colour roles; decorations.'],
   ['docs/EDITOR-GUIDE.md', 'editor-guide', 'Editor guide', 'Write an editor of your own on the engine: the adapter, the view, a page, its tests.'],
   ['docs/FLAT-VIEW.md', 'flat-view', 'The 2D view', 'The board layout, the 2D view, and the morph between 3D and 2D.'],
+  ['docs/STACK.md', 'stack', 'Stacks', 'A building of floors from a plain model: lettered slabs, members and their resources, opening one floor, as drawers, or all at once.'],
   ['docs/MOTION.md', 'motion', 'Motion', 'Assemble and disassemble as functions of time: plans, states, frames, and drawings that carry their own colours.'],
   ['docs/LAYERS.md', 'layers', 'The layers', 'L0 core to L3 editor and the kind pack: what may import what, and the package.'],
 ];
@@ -198,7 +199,7 @@ export function featuresOf(text: string): string[] {
 
 // ---- the pages ----
 
-const NAV: [string, string][] = [['index.html', 'Home'], ['docs/index.html', 'Docs'], ['api.html', 'API'], ['gallery.html', 'Gallery'], ['playground.html', 'Playground'], ['changelog.html', 'Changelog']];
+const NAV: [string, string][] = [['index.html', 'Home'], ['docs/index.html', 'Docs'], ['api.html', 'API'], ['gallery.html', 'Gallery'], ['playground.html', 'Playground'], ['stacks.html', 'Stacks'], ['changelog.html', 'Changelog']];
 /** the theme control: Light, Dark or System, labelled (site.ts paints and keeps the choice) */
 const THEME_PICK = `<div class="theme-pick" role="group" aria-label="Theme"><span class="theme-label" aria-hidden="true">Theme</span>${(['light', 'dark', 'system'] as const).map(t => `<button type="button" data-theme="${t}" aria-pressed="${t === 'system'}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>`;
 /** the call to the cloud editor: an app built on the engine */
@@ -372,6 +373,22 @@ ${CLOUD_CTA('Want the whole editor?')}
 <div class="play"><div class="editor"><div class="pg-head"><label for="example">Example</label><select id="example"><option value="hello">Hello: a request and its answer</option>${examples.map(e => `<option value="${esc(e.id)}">${esc(e.label)}</option>`).join('')}</select></div><div id="yaml-editor" class="monaco-host" role="group" aria-label="The YAML" hidden></div><textarea id="yaml" aria-label="The YAML" spellcheck="false">${esc(hello)}</textarea><ul class="diags" aria-live="polite"></ul></div><div class="out" data-playground><div class="stage"></div></div></div>
 <div id="examples" hidden><textarea data-example="hello" hidden aria-hidden="true">${esc(hello)}</textarea>${examples.map(e => `<textarea data-example="${esc(e.id)}" hidden aria-hidden="true">${esc(e.text)}</textarea>`).join('')}</div>
 <p class="fine">The editor is <a href="licenses/monaco-editor.txt">Monaco</a> (MIT, Microsoft), served from this site.</p>`, module: 'playground.js' }));
+
+  // stacks: a neutral stack/1 model live, its openings and a host's changes; and the same stack exported
+  await build({
+    absWorkingDir: ROOT, entryPoints: { stacks: 'site-src/stacks.ts' }, outdir: out, bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
+    minify: true, legalComments: 'none', loader: { '.yaml': 'text' }, logLevel: 'silent', plugins: [precompiledFor(['../src/iso-systems/schema.json'])],
+  });
+  write('stacks.html', page({
+    path: 'stacks.html', title: 'Stacks · isometric-diagrams', wide: true, body: `<h1>Stacks</h1>
+<p class="lede">A building of floors drawn from a plain model (<a href="docs/stack.html">stack/1</a>): click a floor to open it, click it again and the stack asks its host to open it; click a member to select it. The buttons change the model as a host's state stream would; only what changed animates.</p>
+<div class="stacks" data-stacks><div class="controls"><div role="group" aria-label="How it opens"><button type="button" class="chip" data-mode="one" aria-pressed="true">One floor</button><button type="button" class="chip" data-mode="drawers" aria-pressed="false">Drawers</button><button type="button" class="chip" data-mode="all" aria-pressed="false">All</button></div>
+<div role="group" aria-label="Change the model"><button type="button" class="btn ghost" data-act="needs-you">A helper needs you</button><button type="button" class="btn ghost" data-act="goes-down">A floor goes down</button><button type="button" class="btn ghost" data-act="joins">A helper joins</button><button type="button" class="btn ghost" data-act="reset">Reset</button></div></div>
+<div class="stack" aria-label="The stack"></div><ol class="log" aria-live="polite"></ol>
+<h2>A block</h2><p>Several stacks on one block (<code>mountBlock</code>): the buildings along the back of the street, a door from each onto it, a kiosk and notices across it, a road off its end. One building is open at a time: click a floor of another and the opening moves there.</p></div>
+<div class="stacks" data-block><div class="controls"><div role="group" aria-label="How a building opens"><button type="button" class="chip" data-block-mode="one" aria-pressed="true">One floor</button><button type="button" class="chip" data-block-mode="drawers" aria-pressed="false">Drawers</button><button type="button" class="chip" data-block-mode="all" aria-pressed="false">All</button></div></div>
+<div class="stack" aria-label="The block"></div><ol class="log" aria-live="polite"></ol></div>
+<div class="stacks" data-stacks-export><h2>Exported</h2><p>The same stack as one SVG that plays by itself (<code>renderStackAnimatedSvg</code>), as an image: <label>opening <select class="export-mode"><option value="all" selected>all</option><option value="one">one</option><option value="drawers">drawers</option></select></label></p><img class="export" alt="The stack opening and closing by itself"></div>`, module: 'stacks.js' }));
 
   // changelog
   const cl = markdown(read('CHANGELOG.md'), 'CHANGELOG.md', '');
