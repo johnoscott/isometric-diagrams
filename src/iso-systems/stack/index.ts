@@ -9,7 +9,7 @@ export { TONE_COLOURS } from './paint.ts';
 export { mountStack } from './mount.ts';
 export type { MountStackOptions, MountedStack } from './mount.ts';
 // (0.38.0) block/1: several stacks on one block
-export { checkBlock, blockDrawing, renderBlockSvg, buildingStack } from './block.ts';
-export type { BlockModel, Building, StackBuilding, AwayBuilding, BlockOptions, BlockGeometry } from './block.ts';
+export { checkBlock, blockDrawing, renderBlockSvg, renderBlockAnimatedSvg, buildingStack } from './block.ts';
+export type { BlockModel, Building, StackBuilding, AwayBuilding, BlockOptions, BlockGeometry, BlockAnimationOptions } from './block.ts';
 export { mountBlock } from './block-mount.ts';
 export type { MountBlockOptions, MountedBlock } from './block-mount.ts';

@@ -10,8 +10,8 @@ import type { ThemeMode } from '../../iso-objects/resolve.ts';
 import { checkStack, type Floor, type Member, type StackModel, type StackProblem } from './model.ts';
 import { stackDrawing, type StackGeometry } from './layout.ts';
 import { groupsOf, paintStack, ringAndGlyph } from './paint.ts';
-import { closedPose, openPose, poseCss, type Pose, type StackMode } from './pose.ts';
-import { StackModelError } from './render.ts';
+import { closedPose, openPose, poseCss, poseValues, type Pose, type StackMode } from './pose.ts';
+import { StackModelError, keyframeRules, openingTimeline } from './render.ts';
 
 /** a building that is a whole stack: its floors bottom up, its roof; its label and sub stand above its core */
 export interface StackBuilding { id: string; label: string; sub?: string; stack: { marking: string; floors: Floor[]; roof?: StackModel['roof'] } }
@@ -241,4 +241,38 @@ export function drawnBlock(m: BlockModel, o: BlockOptions): { svg: string; geo: 
   // the frame: the plate's and every building's (each already has room for the opening's furthest pose)
   svg = svg.replace(/viewBox="[^"]*"/, `viewBox="${x0.toFixed(0)} ${y0.toFixed(0)} ${(x1 - x0).toFixed(0)} ${(y1 - y0).toFixed(0)}"`);
   return { svg, geo, mode };
+}
+
+export interface BlockAnimationOptions extends Omit<BlockOptions, 'open'> {
+  /** the stack buildings that open in turn (default: every one, left to right) */
+  buildings?: string[];
+  /** ms a floor (`one`) or a building (`drawers`, `all`) holds open */
+  hold?: number;
+  loop?: boolean;
+}
+/** (0.38.0) A block whose buildings open and close in turn, as one SVG that plays by itself (CSS keyframes, no script): each
+ *  building as renderStackAnimatedSvg opens a stack alone (`one`: each floor with people, in turn), one building at a time.
+ *  Reduced motion shows the block closed (`one`) or its first building open. */
+export function renderBlockAnimatedSvg(m: BlockModel, o: BlockAnimationOptions): { svg: string; duration: number } {
+  const { svg, geo, mode } = drawnBlock(m, o);
+  const want = o.buildings ?? geo.stacks.map(s => s.id);
+  for (const id of want) if (!geo.stacks.some(s => s.id === id)) throw new Error(`buildings: no stack building "${id}"`);
+  const turns: { i: number; start: number; T: number; at: (t: number) => Pose }[] = [];
+  let T = 0;
+  for (const id of want) {
+    const i = geo.stacks.findIndex(s => s.id === id), s = geo.stacks[i], tl = openingTimeline(s.model, s.geo, mode, o.hold !== undefined ? { hold: o.hold } : {});
+    turns.push({ i, start: T, T: tl.T, at: tl.at }); T += tl.T;
+  }
+  const poseAt = (t: number): Pose[] => geo.stacks.map((s, i) => { const u = turns.find(x => x.i === i && t >= x.start && t <= x.start + x.T); return u ? u.at(t - u.start) : closedPose(s.geo); });
+  const sample = (t: number) => {
+    const poses = poseAt(t), out: Record<string, Record<string, string>> = {};
+    geo.stacks.forEach((s, i) => { for (const [c, v] of Object.entries(poseValues(s.geo, poses[i], mode))) out[`.st-b${i} .${c}`] = v; });
+    // all: what is across the street loses its names while a staircase is out over it
+    const most = Math.max(0, ...poses.flatMap(p => Object.values(p).map(x => x.open)));
+    out['.st-under'] = { opacity: mode === 'all' ? Math.max(0, 1 - most * 3).toFixed(3) : '1' };
+    return out;
+  };
+  const rest = mode === 'one' || !turns.length ? geo.stacks.map(s => closedPose(s.geo)) : blockPoses(geo, mode, { building: geo.stacks[turns[0].i].id });
+  const still = svg.replace(/(<svg[^>]*>)/, `$1<style>${blockCss(geo, rest, mode, mode !== 'one' && turns.length > 0)}${keyframeRules(T, sample, o.loop !== false)}</style>`);
+  return { svg: still, duration: T };
 }

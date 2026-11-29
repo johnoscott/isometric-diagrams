@@ -387,7 +387,8 @@ ${CLOUD_CTA('Want the whole editor?')}
 <div class="stack" aria-label="The stack"></div><ol class="log" aria-live="polite"></ol>
 <h2>A block</h2><p>Several stacks on one block (<code>mountBlock</code>): the buildings along the back of the street, a door from each onto it, a kiosk and notices across it, a road off its end. One building is open at a time: click a floor of another and the opening moves there.</p></div>
 <div class="stacks" data-block><div class="controls"><div role="group" aria-label="How a building opens"><button type="button" class="chip" data-block-mode="one" aria-pressed="true">One floor</button><button type="button" class="chip" data-block-mode="drawers" aria-pressed="false">Drawers</button><button type="button" class="chip" data-block-mode="all" aria-pressed="false">All</button></div></div>
-<div class="stack" aria-label="The block"></div><ol class="log" aria-live="polite"></ol></div>
+<div class="stack" aria-label="The block"></div><ol class="log" aria-live="polite"></ol>
+<p>The block exported (<code>renderBlockAnimatedSvg</code>), its buildings in turn: <label>opening <select class="export-mode"><option value="all" selected>all</option><option value="one">one</option><option value="drawers">drawers</option></select></label></p><img class="export" alt="The block, its buildings opening and closing in turn"></div>
 <div class="stacks" data-stacks-export><h2>Exported</h2><p>The same stack as one SVG that plays by itself (<code>renderStackAnimatedSvg</code>), as an image: <label>opening <select class="export-mode"><option value="all" selected>all</option><option value="one">one</option><option value="drawers">drawers</option></select></label></p><img class="export" alt="The stack opening and closing by itself"></div>`, module: 'stacks.js' }));
 
   // changelog

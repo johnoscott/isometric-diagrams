@@ -153,3 +153,31 @@ test('the stack exported: a floor\'s names move with it while it plays', { skip:
     assert.ok(Math.abs(r.label - r.plate) < 0.5, `its names with it (${r.label.toFixed(1)} px against ${r.plate.toFixed(1)} px)`);
   }, '1000,1000', { html, csp: null });
 });
+
+// (0.39.0) The block's export playing in Chrome: as a building's floor comes out, the names on that floor come with it (an
+// element matched by two animated rules plays only the later one, which once left the names behind), and under reduced motion
+// nothing plays.
+test('the block exported: a floor\'s names move with it while it plays', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const { renderBlockAnimatedSvg } = await import('../src/iso-systems/stack/index.ts');
+  const { readFileSync } = await import('node:fs');
+  const BLOCK = JSON.parse(readFileSync(new URL('./fixtures/stack/neutral.block.json', import.meta.url), 'utf8'));
+  const THEME = readFileSync(new URL('../themes/default.yaml', import.meta.url), 'utf8');
+  const { svg, duration } = renderBlockAnimatedSvg(BLOCK, { theme: THEME, opening: 'one' });
+  const js = new TextEncoder().encode('document.title = "ready"; window.__none = {};');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} svg{width:1400px;display:block}</style></head><body>${svg}<script type="module" src="page.js"></script></body></html>`;
+  for (const motion of ['no-preference', 'reduce']) await drivePage(chrome!, js, '__none', async ({ ev, until, cdp }) => {
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] });
+    await until(`document.title === 'ready'`, 'the page');
+    const r = await ev<{ n: number; plate: number; label: number }>(`
+      const anims = document.getAnimations(), at = t => { for (const a of anims) { a.pause(); a.currentTime = t; } };
+      const plate = document.querySelector('[data-building="ours"] [data-item="diagrams"][data-part="block"]'), label = document.querySelector('[data-building="ours"] [data-item="h-editor"][data-part="label"]');
+      const x = e => e.getBoundingClientRect().left;
+      at(0); const p0 = x(plate), l0 = x(label);
+      let best = { plate: 0, label: 0 };
+      for (let t = 0; t < ${duration}; t += 250) { at(t); const d = x(plate) - p0; if (Math.abs(d) > Math.abs(best.plate)) best = { plate: d, label: x(label) - l0 }; }
+      return { n: anims.length, ...best };`);
+    if (motion === 'reduce') { assert.equal(r.n, 0, 'reduced motion: nothing plays'); return; }
+    assert.ok(r.n > 0 && r.plate < -40, `the floor comes out (${r.plate.toFixed(1)} px)`);
+    assert.ok(Math.abs(r.label - r.plate) < 0.5, `its names with it (${r.label.toFixed(1)} px against ${r.plate.toFixed(1)} px)`);
+  }, '1400,1000', { html, csp: null });
+});

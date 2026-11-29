@@ -2,6 +2,10 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.39.0 — the block that plays by itself
+
+- **`renderBlockAnimatedSvg`**: the block as one SVG that plays by itself, its buildings opening and closing in turn.
+
 ## 0.38.0 — a block of stacks
 
 **0.36.0 and 0.37.0 were not published on their own: they are released together in 0.38.0**, so 0.38.0 carries stacks

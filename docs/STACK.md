@@ -116,6 +116,9 @@ b.update(next); b.open('other', 'lanes'); b.setMode('all'); b.close(); b.dispose
 - Every building opens in the stack's own ways, with the same poses, scoped to it (`.st-b<i> .st-f<k>`); one building is open
   at a time. The street is as deep as a floor comes out (`one`), so a floor out stands over the street and short of the kiosk.
 - In `all` the staircase passes over what is across the street, so its names hide while a building is open (`.st-under`).
+- `renderBlockAnimatedSvg(block, { theme, opening, buildings?, hold?, loop? })` (0.39.0): the block as one SVG that plays by
+  itself, each stack building (`buildings`, default all, left to right) opening and closing in turn as
+  `renderStackAnimatedSvg` opens a stack alone. Reduced motion shows the block closed (`one`) or its first building open.
 - Clicks and keys as for a stack: a floor of another building moves the opening there; a second click calls
   `onOpen(buildingId, floorId)`; a member in a building or across the street calls `onSelect(memberId)`. The floors are
   buttons building by building, bottom up, named `<building>: <floor>`.

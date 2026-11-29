@@ -1,6 +1,6 @@
 // The stacks page: a neutral stack/1 model (and, 0.38.0, a block of stacks), live (mountStack): its three openings, and buttons that change the model the way
 // a host's state stream would (update animates only the difference). What the stack asks of its host is logged below it.
-import { mountBlock, mountStack, pickInitialOpen, renderStackAnimatedSvg, type BlockModel, type StackModel, type StackMode } from '../src/iso-systems/stack/index.ts';
+import { mountBlock, mountStack, pickInitialOpen, renderBlockAnimatedSvg, renderStackAnimatedSvg, type BlockModel, type StackModel, type StackMode } from '../src/iso-systems/stack/index.ts';
 import THEME from '../themes/default.yaml';
 import MODEL from '../test/fixtures/stack/neutral.stack.json' with { type: 'json' };
 import BLOCK from '../test/fixtures/stack/neutral.block.json' with { type: 'json' };
@@ -40,3 +40,9 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-block-mode]'
   block.setMode(b.dataset.blockMode as StackMode);
   for (const x of document.querySelectorAll<HTMLButtonElement>('[data-block-mode]')) x.setAttribute('aria-pressed', String(x === b));
 });
+
+// (0.39.0) the block exported: its buildings opening in turn, as one SVG that plays by itself
+const blockOut = document.querySelector<HTMLImageElement>('[data-block] img.export')!;
+const exportBlock = (m: StackMode) => { blockOut.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(renderBlockAnimatedSvg(BLOCK as unknown as BlockModel, { theme: THEME as unknown as string, opening: m }).svg))); };
+document.querySelector<HTMLSelectElement>('[data-block] select.export-mode')!.addEventListener('change', e => exportBlock((e.target as HTMLSelectElement).value as StackMode));
+exportBlock('all');

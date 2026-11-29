@@ -170,15 +170,39 @@ test('the block\'s JSON Schema and checkBlock agree: the fixture is good to both
   for (const f of faults) { const m = JSON.parse(JSON.stringify(BLOCK)); f(m); assert.equal(valid(m), false, String(f)); assert.ok(checkBlock(m).length > 0, String(f)); }
 });
 
-test('the export: no element takes two animations (an element matched by two animated rules plays only the later one)', async () => {
-  const { renderStackAnimatedSvg } = await import('../src/iso-systems/stack/index.ts');
-  for (const opening of ['one', 'drawers', 'all'] as const) {
-    const svg = renderStackAnimatedSvg(MODEL, { theme: THEME, opening }).svg;
-    const animated = new Set([...svg.matchAll(/(?:^|\})\.([\w-]+)\{animation:/g)].map(x => x[1]));
+test('the exports (a stack, a block): no element takes two animations (an element matched by two animated rules plays only the later one)', async () => {
+  const { renderStackAnimatedSvg, renderBlockAnimatedSvg } = await import('../src/iso-systems/stack/index.ts');
+  const BLOCK = JSON.parse(read('test/fixtures/stack/neutral.block.json'));
+  for (const opening of ['one', 'drawers', 'all'] as const) for (const svg of [renderStackAnimatedSvg(MODEL, { theme: THEME, opening }).svg, renderBlockAnimatedSvg(BLOCK, { theme: THEME, opening }).svg]) {
+    // an animated rule's last class (`.st-b1 .st-f2`: st-f2, within building 1)
+    const animated = new Set([...svg.matchAll(/(?:^|\})(?:\.[\w-]+ )?\.([\w-]+)\{animation:/g)].map(x => x[1]));
     assert.ok(animated.size > 3, 'some rules animate');
     for (const [, cls] of svg.matchAll(/<g class="([^"]+)"/g)) {
       const both = cls.split(' ').filter(c => animated.has(c));
       assert.ok(both.length <= 1, `${opening}: an element with ${both.join(' and ')}`);
     }
   }
+});
+
+test('the block as one SVG that plays by itself: its buildings in turn, one at a time, in each opening', async () => {
+  const { renderBlockAnimatedSvg, renderStackAnimatedSvg, buildingStack } = await import('../src/iso-systems/stack/index.ts');
+  const BLOCK = JSON.parse(read('test/fixtures/stack/neutral.block.json'));
+  for (const opening of ['one', 'drawers', 'all'] as const) {
+    const r = renderBlockAnimatedSvg(BLOCK, { theme: THEME, opening });
+    assert.equal(/<script|href="http/i.test(r.svg), false, `${opening}: no script, nothing from outside`);
+    // as long as each building's own export, one after the other
+    const each = BLOCK.buildings.filter((b: { stack?: unknown }) => b.stack).map((b: never) => renderStackAnimatedSvg(buildingStack(BLOCK, b), { theme: THEME, opening }).duration);
+    assert.equal(r.duration, each.reduce((a: number, b: number) => a + b, 0), `${opening}: the buildings in turn`);
+    assert.ok(/@keyframes st-b0-st-f\d+-t/.test(r.svg) && /@keyframes st-b1-st-f\d+-t/.test(r.svg), `${opening}: both buildings move, each in its own scope`);
+    assert.match(r.svg, /@media \(prefers-reduced-motion:reduce\)\{[^{]*\{animation:none!important\}\}/);
+    assert.equal(/@keyframes st-under-o/.test(r.svg), opening === 'all', `${opening}: what is across the street fades only under a staircase`);
+    // at rest (what reduced motion shows): one closed; drawers and all, the first building open
+    const rest = r.svg.slice(r.svg.indexOf('<style>'), r.svg.indexOf('@keyframes'));
+    assert.equal(rest.includes('.st-b0 .st-f2{transform:translate(0.0px,0.0px)}'), opening === 'one', `${opening}: at rest, ours closed (one) or open`);
+    assert.ok(rest.includes('.st-b1 .st-f1{transform:translate(0.0px,0.0px)}'), `${opening}: at rest, the other closed`);
+    assert.ok(rest.includes(`.st-under{opacity:${opening === 'all' ? 0 : 1}}`), `${opening}: at rest, what is across named unless under a staircase`);
+  }
+  const just = renderBlockAnimatedSvg(BLOCK, { theme: THEME, opening: 'all', buildings: ['other'] });
+  assert.equal(/@keyframes st-b0-/.test(just.svg), false, 'only the buildings asked for');
+  assert.throws(() => renderBlockAnimatedSvg(BLOCK, { theme: THEME, buildings: ['away1'] }), /no stack building "away1"/);
 });

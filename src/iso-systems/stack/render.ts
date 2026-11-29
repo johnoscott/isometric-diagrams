@@ -70,47 +70,57 @@ export interface StackAnimationOptions extends Omit<StackSvgOptions, 'open'> {
  *  open. The same poses as renderStackSvg and mountStack. */
 export function renderStackAnimatedSvg(m: StackModel, o: StackAnimationOptions): { svg: string; duration: number } {
   const { svg, geo, mode } = drawn(m, o);
+  const { T, at, rest } = openingTimeline(m, geo, mode, o);
+  const rules = keyframeRules(T, t => Object.fromEntries(Object.entries(poseValues(geo, at(t), mode)).map(([c, v]) => [`.${c}`, v])), o.loop !== false);
+  // the still underneath is `rest` (what reduced motion shows); the keyframes run over it
+  const painted = paintStack(svg, m, geo, { walls: o.walls !== false, mode, pose: rest });
+  return { svg: painted.replace('</style>', rules + '</style>'), duration: T };
+}
+
+/** (0.38.0, from 0.37.0's export) an opening over time for one stack: its length, its pose at a time, and its pose at rest
+ *  (what reduced motion shows: `one` closed, the others open). It starts and ends closed. */
+export function openingTimeline(m: StackModel, geo: StackGeometry, mode: StackMode, o: { cycle?: string[]; hold?: number } = {}): { T: number; at: (t: number) => Pose; rest: Pose } {
   const ROOF = geo.floors.length - 1, smooth = (p: number) => { const q = Math.min(1, Math.max(0, p)); return q * q * (3 - 2 * q); };
-  const sm = (k: number, open: number, u: number) => ({ u, open });
-  let T: number, at: (t: number) => Pose, rest: Pose;
   if (mode === 'one') {
     const cycle = (o.cycle ?? m.floors.filter(f => f.manager !== undefined || f.members?.length).map(f => f.id)).map(id => geo.floors.indexOf(id)).filter(k => k >= 0 && k < ROOF);
     const REST0 = 1600, OUT = 1000, HOLD = o.hold ?? 2500, BACK = 1000, GAP = 600, TURN = OUT + HOLD + BACK + GAP, full = openPose(geo, 'one', cycle[0] ?? 0)[cycle[0] ?? 0].u;
-    T = REST0 + TURN * Math.max(1, cycle.length); rest = closedPose(geo);
-    at = t => { const p = closedPose(geo); cycle.forEach((k, i) => { const u = t - REST0 - i * TURN; const f = u < 0 || u > OUT + HOLD + BACK ? 0 : u < OUT ? smooth(u / OUT) : u < OUT + HOLD ? 1 : 1 - smooth((u - OUT - HOLD) / BACK); p[k] = sm(k, f, full * f); }); return p; };
-  } else {
-    const order = mode === 'all' ? Array.from({ length: ROOF }, (_, i) => ROOF - 1 - i) : Array.from({ length: ROOF }, (_, i) => i + 1);
-    const REST0 = 1200, OUT = 1600, STAG = mode === 'all' ? 300 : 250, HOLD = o.hold ?? 3000, BACK = 1400, REST1 = 1000;
-    const OPEN_END = REST0 + STAG * (order.length - 1) + OUT, end = openPose(geo, mode);
-    T = OPEN_END + HOLD + STAG * (order.length - 1) + BACK + REST1; rest = end;
-    const e = (k: number, t: number) => { const i = order.indexOf(k), o0 = REST0 + i * STAG, c0 = OPEN_END + HOLD + (order.length - 1 - i) * STAG; return t < c0 ? smooth((t - o0) / OUT) : 1 - smooth((t - c0) / BACK); };
-    at = t => {
-      const p = closedPose(geo);
-      if (mode === 'all') for (const k of order) { const f = e(k, t); p[k] = sm(k, f, end[k].u * f); }
-      // drawers: a cascade, each split carrying the floors above it
-      else for (const k of order) { let u = 0; for (let i = 1; i <= k; i++) u -= (end[1].u) * e(i, t); p[k] = sm(k, e(k, t), u); }
-      return p;
-    };
+    const at = (t: number) => { const p = closedPose(geo); cycle.forEach((k, i) => { const u = t - REST0 - i * TURN; const f = u < 0 || u > OUT + HOLD + BACK ? 0 : u < OUT ? smooth(u / OUT) : u < OUT + HOLD ? 1 : 1 - smooth((u - OUT - HOLD) / BACK); p[k] = { u: full * f, open: f }; }); return p; };
+    return { T: REST0 + TURN * Math.max(1, cycle.length), at, rest: closedPose(geo) };
   }
-  const STEP = 80, n = Math.ceil(T / STEP), times = Array.from({ length: n + 1 }, (_, i) => Math.min(T, i * STEP));
+  const order = mode === 'all' ? Array.from({ length: ROOF }, (_, i) => ROOF - 1 - i) : Array.from({ length: ROOF }, (_, i) => i + 1);
+  const REST0 = 1200, OUT = 1600, STAG = mode === 'all' ? 300 : 250, HOLD = o.hold ?? 3000, BACK = 1400, REST1 = 1000;
+  const OPEN_END = REST0 + STAG * (order.length - 1) + OUT, end = openPose(geo, mode);
+  const e = (k: number, t: number) => { const i = order.indexOf(k), o0 = REST0 + i * STAG, c0 = OPEN_END + HOLD + (order.length - 1 - i) * STAG; return t < c0 ? smooth((t - o0) / OUT) : 1 - smooth((t - c0) / BACK); };
+  const at = (t: number) => {
+    const p = closedPose(geo);
+    if (mode === 'all') for (const k of order) { const f = e(k, t); p[k] = { u: end[k].u * f, open: f }; }
+    // drawers: a cascade, each split carrying the floors above it
+    else for (const k of order) { let u = 0; for (let i = 1; i <= k; i++) u -= end[1].u * e(i, t); p[k] = { u, open: e(k, t) }; }
+    return p;
+  };
+  return { T: OPEN_END + HOLD + STAG * (order.length - 1) + BACK + REST1, at, rest: end };
+}
+
+/** (0.38.0) CSS keyframes from values sampled over time (selector → property → value), kept only where they change; each
+ *  selector animated over the whole length, and still under reduced motion */
+export function keyframeRules(T: number, sample: (t: number) => Record<string, Record<string, string>>, loop: boolean, STEP = 80): string {
+  const n = Math.ceil(T / STEP), times = Array.from({ length: n + 1 }, (_, i) => Math.min(T, i * STEP));
   const series = new Map<string, Map<string, string[]>>();
-  times.forEach((t, i) => { for (const [cls, props] of Object.entries(poseValues(geo, at(t), mode))) for (const [prop, v] of Object.entries(props)) { const c = series.get(cls) ?? series.set(cls, new Map()).get(cls)!; (c.get(prop) ?? c.set(prop, []).get(prop)!)[i] = v; } });
-  const pc = (i: number) => `${((100 * times[i]) / T).toFixed(2)}%`, loop = o.loop !== false, rules: string[] = [], anims: string[] = [];
-  for (const [cls, props] of series) {
+  times.forEach((t, i) => { for (const [sel, props] of Object.entries(sample(t))) for (const [prop, v] of Object.entries(props)) { const c = series.get(sel) ?? series.set(sel, new Map()).get(sel)!; (c.get(prop) ?? c.set(prop, []).get(prop)!)[i] = v; } });
+  const pc = (i: number) => `${((100 * times[i]) / T).toFixed(2)}%`, rules: string[] = [], anims: string[] = [];
+  for (const [sel, props] of series) {
     const names: string[] = [];
     for (const [prop, vals] of props) {
       if (vals.every(v => v === vals[0])) continue;
       const keep = vals.map((v, i) => i === 0 || i === vals.length - 1 || v !== vals[i - 1] || v !== vals[i + 1]);
-      const name = `${cls}-${prop === 'transform' ? 't' : 'o'}`;
+      const name = `${sel.replace(/^\./, '').replace(/ \./g, '-')}-${prop === 'transform' ? 't' : 'o'}`;
       rules.push(`@keyframes ${name}{${vals.map((v, i) => (keep[i] ? `${pc(i)}{${prop}:${v}}` : '')).join('')}}`);
       names.push(name);
     }
-    if (names.length) { rules.push(`.${cls}{animation:${names.map(x => `${x} ${(T / 1000).toFixed(2)}s linear ${loop ? 'infinite' : '1 forwards'}`).join(',')}}`); anims.push(`.${cls}`); }
+    if (names.length) { rules.push(`${sel}{animation:${names.map(x => `${x} ${(T / 1000).toFixed(2)}s linear ${loop ? 'infinite' : '1 forwards'}`).join(',')}}`); anims.push(sel); }
   }
   rules.push(`@media (prefers-reduced-motion:reduce){${anims.join(',')}{animation:none!important}}`);
-  // the still underneath is `rest` (what reduced motion shows); the keyframes run over it
-  const painted = paintStack(svg, m, geo, { walls: o.walls !== false, mode, pose: rest });
-  return { svg: painted.replace('</style>', rules.join('') + '</style>'), duration: T };
+  return rules.join('');
 }
 
 export interface StackMarkOptions {
