@@ -10,6 +10,6 @@ export { DRAWING_CSS, BASE_CSS } from './css.ts';
 export { validateSchema, schemaValidator } from './validate.ts';
 export { compile, CompileError } from './compile.ts';
 export type { CompileOptions } from './compile.ts';
-export { renderSvg } from './render.ts';
-export type { RenderSvgOptions } from './render.ts';
+export { renderSvg, renderAnimatedSvg } from './render.ts';
+export type { RenderSvgOptions, RenderAnimatedSvgOptions } from './render.ts';
 export type { Compiled, CompiledScene } from './compile.ts';

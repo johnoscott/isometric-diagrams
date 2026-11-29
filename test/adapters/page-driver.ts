@@ -30,6 +30,8 @@ export interface Driver {
   cdp(method: string, params?: object): Promise<{ result?: { value?: unknown }; data?: string; [k: string]: unknown }>;
   /** (0.22.0) the browser's process, for a test of the driver itself */
   readonly pid: number | undefined;
+  /** (0.35.0) the first Chrome's process (another when that one didn't open the page), for the driver's own test */
+  readonly firstPid?: number;
 }
 
 /** Chrome, and its DevTools port. One that starts and never opens its port (a busy runner): another, on a profile of its own, three at most. */
@@ -50,7 +52,9 @@ export async function launch(chrome: string, size: string): Promise<{ proc: Chil
 /** page: index.html of its own (default: one that loads page.js), and its CSP (null: none). (0.22.0) limitMs: how long any one call
  *  to the page may take (default a minute); past it Chrome is closed and the call fails, naming what it waited for, so a page that
  *  never answers is a red with a name, never a run that doesn't end */
-export async function drivePage(chrome: string, js: Uint8Array, handle: string, run: (d: Driver) => Promise<void>, size = '1280,860', page: { html?: string; csp?: string | null; limitMs?: number } = {}): Promise<void> {
+/** (0.35.0) how long each call that opens the page may take before that Chrome counts as dead (then one more is started) */
+const OPEN_MS = 20_000;
+export async function drivePage(chrome: string, js: Uint8Array, handle: string, run: (d: Driver) => Promise<void>, size = '1280,860', page: { html?: string; csp?: string | null; limitMs?: number; stallFirstForTest?: 'kill' | 'stop'; openMs?: number } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'adapter-page-'));
   writeFileSync(join(dir, 'page.js'), js);
   writeFileSync(join(dir, 'index.html'), page.html ?? '<!doctype html><html><head><meta charset="utf-8"><title>page</title></head><body style="margin:0"><div id="app" style="height:100vh"></div><script type="module" src="page.js"></script></body></html>');
@@ -63,32 +67,51 @@ export async function drivePage(chrome: string, js: Uint8Array, handle: string, 
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
   const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-  let ws: WebSocket | undefined, proc: ChildProcess | undefined;
+  let ws: WebSocket | undefined, proc: ChildProcess | undefined, firstPid: number | undefined;
   try {
-    const started = await launch(chrome, size);
-    proc = started.proc;
-    const port = started.port;
-    const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl: string }[]).find(t => t.type === 'page')!;
-    const sock = ws = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((r, j) => { sock.onopen = r; sock.onerror = j; });
-    let id = 0;
-    const waiting = new Map<number, (d: { result?: unknown; error?: { message: string } }) => void>();
-    sock.onmessage = m => { const d = JSON.parse(String(m.data)); if (d.id && waiting.has(d.id)) { waiting.get(d.id)!(d); waiting.delete(d.id); } };
-    const limit = page.limitMs ?? 60_000;
-    let stuck: string | undefined;
-    sock.onclose = () => { for (const [n, f] of [...waiting]) { waiting.delete(n); f({ error: { message: stuck ?? 'Chrome closed its connection' } }); } };
-    const cdp = (method: string, params: Record<string, unknown> = {}, label = method) => new Promise<{ result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } }>((r, j) => {
-      if (stuck) { j(new Error(`page-driver: ${stuck}`)); return; }
-      const n = ++id;
-      const t = setTimeout(() => {
-        waiting.delete(n);
-        stuck = `no answer in ${Math.round(limit / 1000)} s to ${label}; Chrome is closed`;
-        proc?.kill('SIGKILL');
-        j(new Error(`page-driver: ${stuck}`));
-      }, limit);
-      waiting.set(n, d => { clearTimeout(t); if (d.error) j(new Error(d.error.message)); else r(d.result as never); });
-      sock.send(JSON.stringify({ id: n, method, params }));
-    });
+    // (0.35.0) a Chrome that dies, or stops answering, before the page is open (a busy runner: "no answer to Runtime.enable; Chrome
+    // is closed") is started again once, on a profile of its own: nothing of the test has run yet, so nothing is hidden. Once the
+    // page is open, whatever goes wrong is the test's red, never tried again
+    let cdp!: (method: string, params?: Record<string, unknown>, label?: string) => Promise<{ result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } }>;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const started = await launch(chrome, size);
+        proc = started.proc;
+        // (for the driver's own test) the first Chrome dead at once, or frozen once its socket is open: what a busy runner does
+        if (attempt === 1 && page.stallFirstForTest === 'kill') proc.kill('SIGKILL');
+        if (attempt === 1) firstPid = proc.pid;
+        const port = started.port;
+        const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl: string }[]).find(t => t.type === 'page')!;
+        const sock = ws = new WebSocket(target.webSocketDebuggerUrl);
+        await new Promise((r, j) => { sock.onopen = r; sock.onerror = j; });
+        if (attempt === 1 && page.stallFirstForTest === 'stop') proc.kill('SIGSTOP');
+        let id = 0;
+        const waiting = new Map<number, (d: { result?: unknown; error?: { message: string } }) => void>();
+        sock.onmessage = m => { const d = JSON.parse(String(m.data)); if (d.id && waiting.has(d.id)) { waiting.get(d.id)!(d); waiting.delete(d.id); } };
+        let stuck: string | undefined, opening = true;
+        sock.onclose = () => { for (const [n, f] of [...waiting]) { waiting.delete(n); f({ error: { message: stuck ?? 'Chrome closed its connection' } }); } };
+        const c = (method: string, params: Record<string, unknown> = {}, label = method) => new Promise<{ result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } }>((r, j) => {
+          if (stuck) { j(new Error(`page-driver: ${stuck}`)); return; }
+          const n = ++id, ms = opening ? (page.openMs ?? OPEN_MS) : (page.limitMs ?? 60_000);
+          const t = setTimeout(() => {
+            waiting.delete(n);
+            stuck = `no answer in ${Math.round(ms / 1000)} s to ${label}; Chrome is closed`;
+            sock.close(); started.proc.kill('SIGKILL');
+            j(new Error(`page-driver: ${stuck}`));
+          }, ms);
+          waiting.set(n, d => { clearTimeout(t); if (d.error) j(new Error(d.error.message)); else r(d.result as never); });
+          sock.send(JSON.stringify({ id: n, method, params }));
+        });
+        await c('Page.enable'); await c('Runtime.enable');
+        await c('Page.navigate', { url: base + 'index.html' });
+        opening = false; cdp = c;
+        break;
+      } catch (e) {
+        ws?.close(); proc?.kill('SIGKILL'); ws = undefined;
+        if (attempt >= 2) throw e;
+        console.error(`# Chrome ${attempt} of 2 didn't open the page (${(e as Error).message}): another, on a profile of its own`);
+      }
+    }
     const ev = async <T>(body: string): Promise<T> => {
       const r = await cdp('Runtime.evaluate', { expression: `(async () => { const B = window[${JSON.stringify(handle)}], E = B?.editor, I = E?.internal; const tick = (ms = 60) => new Promise(r => setTimeout(r, ms)); ${body} })()`, awaitPromise: true, returnByValue: true }, `the page: ${body.replace(/\s+/g, ' ').slice(0, 100)}`);
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'in the page');
@@ -100,9 +123,7 @@ export async function drivePage(chrome: string, js: Uint8Array, handle: string, 
       const seen = await ev<unknown>(`return { text: E?.getText(), hint: document.querySelector('#se-st-hint')?.textContent, note: document.querySelector('#se-note')?.textContent, errors: B?.errors };`).catch(e => String(e));
       throw new Error(`timed out: ${what}: ${JSON.stringify(seen)}`);
     };
-    await cdp('Page.enable'); await cdp('Runtime.enable');
-    await cdp('Page.navigate', { url: base + 'index.html' });
-    await run({ ev, until, cdp: cdp as Driver['cdp'], pid: proc.pid });
+    await run({ ev, until, cdp: cdp as Driver['cdp'], pid: proc!.pid, firstPid });
   } finally {
     ws?.close();
     proc?.kill('SIGKILL');

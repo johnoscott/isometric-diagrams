@@ -2,8 +2,8 @@
 // and text styles on its elements, no stylesheet, no script. Node or a browser; no DOM.
 
 import { antsOf, withAnts, type AntsOptions } from '../iso-objects/ants.ts';
-import { svgAt } from '../iso-objects/motion.ts';
-import { bindMotion } from '../iso-objects/timeline.ts';
+import { svgAt, animatedSvg, type AnimatedSvg, type AnimatedSvgOptions } from '../iso-objects/motion.ts';
+import { bindMotion, motionOfSteps } from '../iso-objects/timeline.ts';
 import type { MotionDoc } from '../iso-objects/motion-doc.ts';
 import { compile } from './compile.ts';
 import type { MonoTable } from '../iso-core/mono.ts';
@@ -42,4 +42,29 @@ export function renderSvg(source: string, o: RenderSvgOptions): string {
   const tl = bindMotion(s, doc, { kinds });
   if (!tl.ok) throw new Error(tl.diags.map(d => `${d.path}: ${d.message}${d.hint ? ` (${d.hint})` : ''}`).join('\n'));
   return svgAt(s, tl.at(o.t, o.ambient === undefined ? {} : { ambient: o.ambient }));
+}
+
+export interface RenderAnimatedSvgOptions extends AnimatedSvgOptions {
+  theme: string;
+  mode?: ThemeMode;
+  treatment?: 'mono' | 'none';
+  mono?: MonoTable;
+  /** which scene: its id or its place (default: the first) */
+  scene?: string | number;
+  /** the motion (default: the scene's own in the file, else its steps as the page's player plays them) */
+  motion?: MotionDoc;
+}
+/** (0.35.0) A diagram's motion as one SVG that plays by itself, for an <img>, a manual or a site: CSS keyframes inside it
+ *  (no script, nothing outside it), sampled from the same Timeline the page and renderSvg's `t` use. A scene's ants march
+ *  by SVG's own animation, as in renderSvg's stills. prefers-reduced-motion stops it at `rest` (default: the still).
+ *  Throws, with every fault and its line, when the file or its motion has one. */
+export function renderAnimatedSvg(source: string, o: RenderAnimatedSvgOptions): AnimatedSvg {
+  const c = compile(source, o.theme, { mode: o.mode ?? 'light', resolveVars: true, strict: 'throw', treatment: o.treatment, mono: o.mono }), kinds = c.theme!.kinds;
+  const s = o.scene === undefined ? c.scenes[0] : typeof o.scene === 'number' ? c.scenes[o.scene] : c.scenes.find(x => x.id === o.scene);
+  if (!s) throw new Error(`no scene ${JSON.stringify(o.scene)} (there ${c.scenes.length === 1 ? 'is' : 'are'} ${c.scenes.map(x => x.id).join(', ')})`);
+  const doc = o.motion ?? s.motion ?? motionOfSteps(s);
+  const tl = bindMotion(s, doc, { kinds });
+  if (!tl.ok) throw new Error(tl.diags.map(d => `${d.path}: ${d.message}${d.hint ? ` (${d.hint})` : ''}`).join('\n'));
+  const ants = antsOf(s.raw), drawn = ants ? { ...s, rendered: { ...s.rendered, svg: withAnts(s, { ...ants, by: 'smil', kinds }) } } : s;
+  return animatedSvg(drawn, tl, o);
 }

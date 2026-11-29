@@ -90,7 +90,17 @@ tl.at(1500);                    // the SceneState at 1500 ms: for svgAt and pain
 tl.cues(1500);                  // the beat's commentary: { beat, chapter, index, of, progress, say }
 systems.renderSvg(yaml, { theme, mode: 'dark', t: 1500 });   // the frame, as one SVG that needs nothing else
 systems.renderSvg(yaml, { theme });                          // the still
+systems.renderAnimatedSvg(yaml, { theme }).svg               // (0.35.0) the whole motion, as one SVG that plays by itself
 ```
+
+**One SVG that plays by itself** (0.35.0): `renderAnimatedSvg(yaml, { theme, motion?, step?, rest?, loop? })` gives `{ svg, duration,
+skipped }`, for an `<img>`, a manual or a site. Its CSS keyframes are sampled from the same Timeline as `tl.at(t)` (every `step` ms,
+80 by default, kept only where something changes), so the export and a page that plays the timeline agree at every sample. It has
+no script and nothing from outside. `prefers-reduced-motion` stops it at `rest`: `'still'` (the drawing as drawn, the default),
+`'start'`, `'end'` or a time in ms. Without a motion document it exports the scene's steps, as the page's player plays them. Things,
+connectors, labels, tokens, rings, the camera and the step marks move; what it doesn't play yet is named in `skipped` and drawn as
+in the still (`'looks'`, a look's crossfade; `'typed'`, typed labels; `'clips'`). `objects.animatedSvg(scene, timeline, options)` is
+the same for a compiled scene and any timeline.
 
 | In a beat (a `sequence` of the top series) | |
 |---|---|
@@ -109,7 +119,7 @@ systems.renderSvg(yaml, { theme });                          // the still
 | `assemble`, `disassemble` | a plan, as above |
 | `travel` | tokens along connectors, one after another; a nested list at once; `"id:kind"` colours one. `each`, `hold`, `loop` |
 | `pulse`, `ants`, `draw`, `type` | a ring (`loop`); marching dashes (`speed`, `dash`); connectors drawn (`by`, `stagger`); labels typed |
-| `move`, `lift` | a thing's `x`, `y`, `scale`, `opacity` as curves; things raised `by` so much, staggered, `to: up` or `down` |
+| `move`, `lift` | a thing's `x`, `y`, `scale`, `opacity` as curves; things raised `by` so much, staggered, `to: up` or `down`. (0.35.0) What a thing holds goes with it: a floor's contents, at any depth, with their labels and notes; a lift of a thing and of something in it adds up |
 | `focus`, `highlight`, `camera` | for part of a beat; `camera: { focus, zoom, margin }` or `fit` |
 | `sequence`, `series`, `layers` | nesting, each with a clock of its own; a `series` may hold `transition`s |
 

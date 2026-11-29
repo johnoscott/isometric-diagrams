@@ -194,7 +194,8 @@ const TALL = `<p>before</p><isometric-diagram controls label="Built"><script typ
 const LISTEN = `window.__ev = []; for (const k of ['expand', 'collapse', 'play', 'pause']) document.querySelector('isometric-diagram').addEventListener(k, () => __ev.push(k));`;
 
 for (const bars of [false, true]) test(`enlarged: the same player, its time and playing kept, in a dialog nearly the window; Esc, the ✕ and collapse() put it back, and the focus${bars ? ' (scrollbars that take room)' : ''}`, opts, page(TALL, async d => {
-  if (bars) assert.equal(await d.ev('document.body.style.minHeight = "3000px"; return innerWidth - document.documentElement.clientWidth;'), 15, 'a scrollbar');
+  // (a frame first: the headless shell puts the scrollbar in on the next frame, a full Chrome at once)
+  if (bars) assert.equal(await d.ev('document.body.style.minHeight = "3000px"; await tick(60); return innerWidth - document.documentElement.clientWidth;'), 15, 'a scrollbar');
   await d.ev(`${LISTEN} document.querySelector('#gap').style.height = '2000px'; scrollTo(0, 30); await tick(60);`);
   const place = () => d.ev<number[]>(`${FULL} const b = el.getBoundingClientRect(); return [scrollY, Math.round(b.top), Math.round(b.height), document.documentElement.scrollHeight];`);
   const before = await place();
@@ -267,7 +268,8 @@ test('enlarged among several that play in view: it plays, and what is behind it 
 }));
 
 for (const bars of [false, true]) test(`enlarged on a phone, light and dark: nothing cut off, the ✕ clear of it${bars ? ' (scrollbars that take room)' : ''}`, opts, page(TALL, async d => {
-  if (bars) assert.equal(await d.ev('document.body.style.minHeight = "3000px"; return innerWidth - document.documentElement.clientWidth;'), 15, 'a scrollbar');
+  // (a frame first: the headless shell puts the scrollbar in on the next frame, a full Chrome at once)
+  if (bars) assert.equal(await d.ev('document.body.style.minHeight = "3000px"; await tick(60); return innerWidth - document.documentElement.clientWidth;'), 15, 'a scrollbar');
   for (const [w, h2] of [[380, 760], [760, 380], [1400, 900]] as const) for (const mode of ['light', 'dark']) {
     await d.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h2, deviceScaleFactor: 1, mobile: false });
     const bad = await d.ev<string[]>(`${FULL} el.setAttribute('mode', '${mode}'); await tick(150); tr.seek(40000); el.expand(); await tick(200); const out = [], p = full().querySelector('.iso-play').getBoundingClientRect(), x = full().querySelector('.iso-full-close').getBoundingClientRect();

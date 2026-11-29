@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   test:
-    # macOS: the browser tests drive the Google Chrome the runner image has installed
+    # macOS: the browser tests drive the pinned Chrome for Testing headless shell (scripts/chrome.mjs), the same one as on a workstation
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,6 +28,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run chrome-install
       - run: npm run typecheck
       - run: npm test
         env:

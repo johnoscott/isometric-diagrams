@@ -468,3 +468,40 @@ test('/motion (0.15.0): the package\'s subpath carries plans, documents, the Tim
   const names = [...src.matchAll(/^export \{ ([^}]*) \} from '\.\/([\w-]+)\.ts';/gm)].filter(m => own.includes(m[2])).flatMap(m => m[1].split(', ').map(x => x.split(' as ').at(-1)!));
   assert.ok(names.length > 30); assert.deepEqual(names.filter(n => !(n in M)), []);
 });
+
+test('a lift or a move carries what the thing holds (0.35.0): everything nested in it, with their labels and the notes on them; nested lifts add up', () => {
+  const NEST = compiled(`isodiag: 1
+title: nest
+scenes:
+  - id: s
+    title: nest
+    regions:
+      - id: floor
+        kind: slab
+        nodes:
+          - { id: desk, asset: block, label: desk, nodes: [ { id: box, asset: file, label: box } ] }
+          - { id: lamp, asset: block, right-of: desk }
+    nodes:
+      - { id: away, asset: block, at: [20, 0] }
+    notes:
+      - { label: on the box, on: box }
+`).scenes[0];
+  const bind = (d: object) => bindMotion(NEST, { isomotion: 1, ...d } as MotionDoc, { kinds: KINDS });
+  const held = ['floor', 'desk', 'box', 'lamp'];
+  // a lift of the floor: each thing in it, at any depth, rises with it; what is outside it does not
+  const lifted = bind({ layers: [{ lift: ['floor'], by: 40, duration: 1000 }] });
+  assert.equal(lifted.ok, true, lifted.diags.map(d => d.message).join('; '));
+  const s = lifted.at(1000);
+  for (const id of held) assert.equal(s.items?.[id]?.dy, -40, `${id} rises with the floor`);
+  assert.equal(s.items?.away, undefined, 'what is outside the floor stays');
+  for (const id of ['desk', 'box']) assert.equal(s.labels?.[id]?.dy, -40, `${id}'s label rises with it`);
+  assert.equal(s.labels?.['s-note-0']?.dy, -40, 'the note on the box rises with it');
+  // a move: the same, both ways, and its opacity
+  const moved = bind({ layers: [{ move: 'desk', x: { times: [0, 1000], values: [0, 30] }, y: { times: [0, 1000], values: [0, 10] }, opacity: { times: [0, 1000], values: [1, 0.5] } }] }).at(1000);
+  for (const id of ['desk', 'box']) { assert.equal(moved.items?.[id]?.dx, 30); assert.equal(moved.items?.[id]?.dy, 10); assert.equal(moved.items?.[id]?.opacity, 0.5); }
+  assert.equal(moved.items?.lamp, undefined, 'a sibling stays');
+  assert.equal(moved.items?.floor, undefined, 'the thing it stands on stays');
+  // nested lifts add: the floor and the desk in one lift, the desk by its own step and the floor's
+  const both = bind({ layers: [{ lift: ['floor', 'desk'], by: 40, duration: 1000 }] }).at(1000);
+  assert.equal(both.items?.floor?.dy, -40); assert.equal(both.items?.desk?.dy, -120); assert.equal(both.items?.box?.dy, -120); assert.equal(both.items?.lamp?.dy, -40);
+});

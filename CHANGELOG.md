@@ -2,6 +2,17 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.35.0 — one SVG that plays by itself, and a moved thing carries what it holds
+
+- **`systems.renderAnimatedSvg(yaml, { theme })`**: a diagram's motion (its own document, or its steps as the page's player plays them)
+  as one SVG that plays by itself: CSS keyframes inside it, no script, nothing from outside, for an `<img>`, a manual or a site.
+  Sampled from the same Timeline a page plays, so the two agree at every sample. `prefers-reduced-motion` stops it at `rest` (the
+  still by default). What it doesn't play yet is named in `skipped` and drawn as in the still. `objects.animatedSvg(scene, timeline)`
+  does the same for a compiled scene. See docs/MOTION.md.
+- **`lift` and `move` carry what a thing holds**: its contents at any depth, with their labels and notes, where before only the thing
+  named moved.
+- Tests use the pinned Chrome for Testing headless shell (`npm run chrome-install`).
+
 ## 0.34.0 — what the canvas shows, for a host
 
 - **`editor.canvas.visible()`**: the drawing's rectangle the person sees (x, y, w, h in the drawing's units: the scene's viewBox, as

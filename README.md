@@ -46,7 +46,7 @@ grid; `assemble: true` makes a scene build itself, piece by piece, when it comes
 
 ## Commands
 
-Needs Node 22.6 or later. Screenshots and the browser tests use Google Chrome if one is installed (`CHROME=/path`).
+Needs Node 22.6 or later. Screenshots and the browser tests use the pinned Chrome for Testing headless shell, installed by `npm run chrome-install` (`CHROME=/path` chooses another); without it, a Google Chrome if one is installed, with a warning.
 
 ```sh
 npm ci

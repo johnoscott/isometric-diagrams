@@ -615,3 +615,98 @@ export const disassemble = (s: CompiledScene, o: DisassembleOptions = {}): Scene
 
 /** A frame of the page's intro (the default assemble) at t ms, as SVG text. */
 export const introSvg = (s: CompiledScene, t: number): string => assemble(s).frame(t);
+
+// ---------- (0.35.0) a timeline as one self-contained animated SVG ----------
+
+export interface AnimatedSvgOptions {
+  /** ms between samples (default 80: 12.5 a second); kept samples are only where something changes */
+  step?: number;
+  /** what shows with no animation (reduced motion, or a reader without CSS animation): 'still' (the drawing as drawn, the
+   *  default), 'start', 'end', or a moment in ms */
+  rest?: 'still' | 'start' | 'end' | number;
+  /** loop (the default) or play once and stay at the end */
+  loop?: boolean;
+}
+export interface AnimatedSvg {
+  svg: string;
+  /** ms, one pass */
+  duration: number;
+  /** what a timeline does that CSS here doesn't play, drawn as in the still instead: 'looks', 'typed', 'clips' */
+  skipped: string[];
+}
+/** A timeline as one SVG that plays by itself: CSS keyframes inside it, sampled from the same states svgAt draws, so a page
+ *  that shows the export and one that plays the timeline show the same thing at every sample. No script, no reference
+ *  outside it; prefers-reduced-motion stops it at `rest`. */
+export function animatedSvg(scene: Pick<CompiledScene, 'rendered' | 'id'>, tl: { duration: number; at(t: number, o?: { ambient?: number | 'off' }): SceneState }, o: AnimatedSvgOptions = {}): AnimatedSvg {
+  const step = Math.max(10, o.step ?? 80), dur = Math.max(step, tl.duration), loop = o.loop !== false;
+  const n = Math.min(4000, Math.ceil(dur / step)), times = Array.from({ length: n + 1 }, (_, i) => Math.min(dur, i * step));
+  const states = times.map(t => tl.at(t, { ambient: 'off' }));
+  const pathOf = (id: string) => (Object.hasOwn(scene.rendered.paths, id) ? scene.rendered.paths[id] : undefined);
+  const skipped = new Set<string>();
+  const css = (t: string) => t.replace(/translate\(([-\d.]+) ([-\d.]+)\)/g, 'translate($1px,$2px)').replace(/scale\(([-\d.]+)\)/g, 'scale($1)');
+  const pc = (i: number) => `${n2((100 * times[i]) / dur)}%`;
+  /** a property's values over the samples, as keyframes kept where it changes (a constant run keeps its ends) */
+  const frames = (name: string, vals: string[], prop: (v: string) => string) => {
+    const keep = vals.map((v, i) => i === 0 || i === vals.length - 1 || v !== vals[i - 1] || v !== vals[i + 1]);
+    return `@keyframes ${name}{${vals.map((v, i) => (keep[i] ? `${pc(i)}{${prop(v)}}` : '')).join('')}}`;
+  };
+  const rules: string[] = [], rest: string[] = [], anims: string[] = [];
+  const restIndex = o.rest === 'start' ? 0 : o.rest === 'end' ? times.length - 1 : typeof o.rest === 'number' ? times.findIndex(t => t >= (o.rest as number)) : -1;
+  const play = (cls: string, kf: string) => `${cls}{animation:${kf} ${n2(dur / 1000)}s linear ${loop ? 'infinite' : '1 forwards'}}`;
+  let k = 0;
+  // the things', connectors' and labels' wrappers: transform and opacity, and a connector's dashes while it is drawn
+  let out = scene.rendered.svg.replace(/<g((?:\s+[\w:-]+="[^"]*")*)\s*>/g, (m, attrs: string) => {
+    const part = /\sdata-part="([^"]*)"/.exec(attrs)?.[1];
+    if (part === undefined) return m;
+    const rid = /\sdata-route="([^"]*)"/.exec(attrs)?.[1], id = unescape(rid ?? /\sdata-item="([^"]*)"/.exec(attrs)?.[1] ?? '');
+    const ws = states.map(S => wrapperState(S, rid === undefined ? 'item' : 'route', id, part, pathOf));
+    if (ws.every(w => !w)) return m;
+    if (ws.some(w => w?.clip)) skipped.add('clips');
+    if (ws.some(w => w?.typed !== undefined)) skipped.add('typed');
+    const tr = ws.map(w => css(w?.attrs.transform ?? 'none')), op = ws.map(w => w?.attrs.opacity ?? '1'), dash = ws.map(w => w?.path?.style ?? '');
+    const cls = `ma${k++}`, parts: string[] = [];
+    if (tr.some(v => v !== 'none')) { rules.push(frames(`${cls}t`, tr, v => `transform:${v}`)); parts.push(`${cls}t`); if (restIndex >= 0) rest.push(`.${cls}{transform:${tr[restIndex]}}`); }
+    if (op.some(v => v !== '1')) { rules.push(frames(`${cls}o`, op, v => `opacity:${v}`)); parts.push(`${cls}o`); if (restIndex >= 0) rest.push(`.${cls}{opacity:${op[restIndex]}}`); }
+    if (dash.some(v => v !== '')) {
+      rules.push(frames(`${cls}d`, dash.map(v => v || 'stroke-dasharray:none;stroke-dashoffset:0'), v => v));
+      rules.push(play(`.${cls} path.flow`, `${cls}d`)); anims.push(`.${cls} path.flow`);
+    }
+    if (parts.length) { rules.push(`.${cls}{animation:${parts.map(p => `${p} ${n2(dur / 1000)}s linear ${loop ? 'infinite' : '1 forwards'}`).join(',')}}`); anims.push(`.${cls}`); }
+    return m.replace(/^<g/, `<g class="${cls}"`).replace(/class="(ma\d+)"((?:\s+[\w:-]+="[^"]*")*)\s+class="([^"]*)"/, 'class="$1 $3"$2');
+  });
+  if (states.some(S => S.variants && Object.keys(S.variants).length)) skipped.add('looks');
+  // the overlay: tokens, rings and outlines, as slots (the nth of each kind at each sample), moved and faded
+  const over = states.map(S => overlay(S, pathOf, scene.rendered.inks));
+  const slots = new Map<string, number>();
+  for (const f of over) { const c = new Map<string, number>(); for (const [name] of f) c.set(name, (c.get(name) ?? 0) + 1); for (const [name, v] of c) slots.set(name, Math.max(slots.get(name) ?? 0, v)); }
+  let made = '';
+  for (const [name, count] of slots) for (let s = 0; s < count; s++) {
+    const at = over.map(f => f.filter(([nm]) => nm === name)[s]?.[1]);
+    const cls = `mo${k++}`, first = at.find(a => a)!;
+    const { cx, cy, rx, ry, r, points, opacity: _o, ...keep } = first as Record<string, string>;
+    const tr = at.map(a => (!a ? 'none' : name === 'ellipse' ? `translate(${a.cx}px,${a.cy}px) scale(${n2(Number(a.rx) / Number(rx))})` : name === 'circle' ? `translate(${a.cx}px,${a.cy}px)` : 'none'));
+    const op = at.map(a => (!a ? '0' : a.opacity ?? '1'));
+    const fill = at.map(a => (a && name === 'circle' && a.fill ? a.fill : ''));
+    const shape = name === 'ellipse' ? { cx: '0', cy: '0', rx, ry } : name === 'circle' ? { cx: '0', cy: '0', r } : { points };
+    made += `<${name} class="${cls}"${Object.entries({ ...shape, ...keep }).map(([a, v]) => ` ${a}="${attrText(v)}"`).join('')}/>`;
+    const ps: string[] = [`${cls}o`];
+    rules.push(frames(`${cls}o`, op, v => `opacity:${v}`));
+    if (tr.some(v => v !== 'none')) { rules.push(frames(`${cls}t`, tr.map((v, i) => (v === 'none' ? tr.find(x => x !== 'none')! : v)), v => `transform:${v}`)); ps.push(`${cls}t`); }
+    if (fill.some((v, i) => v && v !== fill.find(x => x))) { rules.push(frames(`${cls}f`, fill.map(v => v || fill.find(x => x)!), v => `fill:${v}`)); ps.push(`${cls}f`); }
+    rules.push(`.${cls}{opacity:${restIndex >= 0 ? op[restIndex] : '0'};animation:${ps.map(p => `${p} ${n2(dur / 1000)}s linear ${loop ? 'infinite' : '1 forwards'}`).join(',')}}`); anims.push(`.${cls}`);
+  }
+  if (made) out = out.replace('<g class="g-anim">', g => g + made);
+  // the view, as the layers' transform (the frame stays the still's), and the step marks' layers' opacity
+  const vb = scene.rendered.viewBox;
+  if (states.some(S => S.camera)) {
+    const cam = states.map(S => { const c = S.camera; if (!c) return 'none'; const s = vb[2] / c[2]; return `translate(${n2(vb[0] - c[0] * s)}px,${n2(vb[1] - c[1] * s)}px) scale(${num(s)})`; });
+    rules.push(frames(`${scene.id}cam`, cam, v => `transform:${v}`), play('.mcam', `${scene.id}cam`)); anims.push('.mcam');
+    out = out.replace(/(<svg[^>]*>)([\s\S]*)(<\/svg>)$/, (m, a, inner: string, z) => { const d = /^<defs>[\s\S]*?<\/defs>/.exec(inner)?.[0] ?? ''; return `${a}${d}<g class="mcam">${inner.slice(d.length)}</g>${z}`; });
+  }
+  if (states.some(S => S.marks && S.marks.opacity !== 1)) {
+    rules.push(frames('mmarks', states.map(S => num(S.marks?.opacity ?? 1)), v => `opacity:${v}`), play('.g-marks,.g-badges', 'mmarks')); anims.push('.g-marks', '.g-badges');
+  }
+  const style = `<style>${rules.join('')}${rest.join('')}@media (prefers-reduced-motion:reduce){${anims.join(',')}{animation:none!important}}</style>`;
+  out = /<defs>/.test(out) ? out.replace('<defs>', `<defs>${style}`) : out.replace(/(<svg[^>]*>)/, `$1<defs>${style}</defs>`);
+  return { svg: out, duration: dur, skipped: [...skipped].sort() };
+}

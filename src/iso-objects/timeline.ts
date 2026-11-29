@@ -128,6 +128,12 @@ export function bindMotion(drawing: CompiledScene | MotionSource, doc: MotionDoc
   /** what moves and fades with a thing or a connector: its own label, and the notes on it */
   const notesOn = new Map<string, string[]>();
   for (const [n, on] of Object.entries(m.notes)) if (on !== undefined) notesOn.set(on, [...(notesOn.get(on) ?? []), n]);
+  /** (0.35.0) what a thing holds: everything nested in it, at any depth, so that a move or a lift of a floor carries what
+   *  stands on it (each with its own label and the notes on it) */
+  const kids = new Map<string, string[]>();
+  for (const p of m.pieces) if (p.parent) kids.set(p.parent, [...(kids.get(p.parent) ?? []), p.id]);
+  const held = (id: string): string[] => (kids.get(id) ?? []).flatMap(k => [k, ...held(k)]);
+  const carried = (id: string) => [id, ...held(id)];
   const what = { any: known, thing: new Set(pieces.keys()), route: routes };
   const words = { any: 'thing, connector or note', thing: 'thing', route: 'connector' };
   const need = (id: string, path: string, kind: keyof typeof what = 'any') => { if (!what[kind].has(id)) { const d = didYouMean(id, what[kind]); err(path, `no ${words[kind]} "${id}" in this drawing`, d ? `did you mean "${d}"?` : undefined); } };
@@ -325,8 +331,11 @@ export function bindMotion(drawing: CompiledScene | MotionSource, doc: MotionDoc
     if ('type' in n) { const d = ms(n.duration, 400), f = easeOf(n.easing, d, 'linear')(clamp(lt / Math.max(1, d))); if (f < 1) for (const id of n.type) c.sum.label(id, f <= 0 ? { opacity: 0 } : { typed: f }); return; }
     if ('move' in n) {
       const g = (q: typeof n.x) => (q ? curveAt(q, lt, fps) : undefined), dx = g(n.x) ?? 0, dy = g(n.y) ?? 0, sc = g(n.scale), op = g(n.opacity);
-      c.sum.item(n.move, { dx, dy, ...(sc === undefined ? {} : { scale: sc, about: pieces.get(n.move)!.foot }), ...(op === undefined ? {} : { opacity: clamp(op) }) });
-      for (const id of [n.move, ...notesOn.get(n.move) ?? []]) c.sum.label(id, { dx, dy, ...(op === undefined ? {} : { opacity: clamp(op) }) });
+      const about = sc === undefined ? undefined : pieces.get(n.move)!.foot;
+      for (const p of carried(n.move)) {
+        c.sum.item(p, { dx, dy, ...(about ? { scale: sc, about } : {}), ...(op === undefined ? {} : { opacity: clamp(op) }) });
+        for (const id of [p, ...notesOn.get(p) ?? []]) c.sum.label(id, { dx, dy, ...(op === undefined ? {} : { opacity: clamp(op) }) });
+      }
       return;
     }
     if ('lift' in n) {
@@ -334,8 +343,10 @@ export function bindMotion(drawing: CompiledScene | MotionSource, doc: MotionDoc
       n.lift.forEach((id, i) => {
         const own = lt - (down ? N - 1 - i : i) * gap, f = e(clamp(own / one)), dy = (i + 1) * n.by * (down ? f : -f), o = n.opacity ? clamp(curveAt(n.opacity, own, fps)) : 1;
         if (!dy && o >= 1) return;
-        c.sum.item(id, { dy, opacity: o });
-        for (const x of [id, ...notesOn.get(id) ?? []]) c.sum.label(x, { dy, opacity: o });
+        for (const p of carried(id)) {
+          c.sum.item(p, { dy, opacity: o });
+          for (const x of [p, ...notesOn.get(p) ?? []]) c.sum.label(x, { dy, opacity: o });
+        }
       });
       return;
     }
