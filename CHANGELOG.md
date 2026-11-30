@@ -2,6 +2,12 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.39.1 — an open stack shows every floor whole
+
+- Opened all at once (`all`, `drawers`), the floors spread apart by a station's height, and a floor's things stand forward of
+  the slab above: nothing on a floor is cut by the floor above it, and every floor's name shows.
+- Fixed: the stack's export in `drawers` now slides the floors back, as the still and the live stack do.
+
 ## 0.39.0 — the block that plays by itself
 
 - **`renderBlockAnimatedSvg`**: the block as one SVG that plays by itself, its buildings opening and closing in turn.

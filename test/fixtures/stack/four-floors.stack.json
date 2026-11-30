@@ -1,0 +1,263 @@
+{
+ "version": 1,
+ "id": "four",
+ "marking": "studio",
+ "core": {
+  "label": "the lift"
+ },
+ "states": {
+  "Working": {
+   "tone": "working",
+   "glyph": "play"
+  },
+  "Ready": {
+   "tone": "good",
+   "glyph": "check"
+  },
+  "Needs you": {
+   "tone": "warning",
+   "glyph": "ask"
+  },
+  "Stopped": {
+   "tone": "off",
+   "glyph": "stop"
+  }
+ },
+ "words": {
+  "emptyDesk": "desk · empty"
+ },
+ "floors": [
+  {
+   "id": "group",
+   "label": "the group",
+   "kind": "floor",
+   "manager": {
+    "id": "group-mgr",
+    "name": "group-mgr",
+    "role": "manager",
+    "state": "Working"
+   },
+   "members": [
+    {
+     "id": "group-h1",
+     "name": "group helper 1",
+     "role": "member",
+     "state": "Ready",
+     "resources": [
+      {
+       "id": "group-r1",
+       "kind": "repo",
+       "label": "group-1"
+      }
+     ]
+    },
+    {
+     "id": "group-h2",
+     "name": "group helper 2",
+     "role": "member",
+     "state": "Needs you",
+     "resources": [
+      {
+       "id": "group-r2",
+       "kind": "repo",
+       "label": "group-2"
+      }
+     ]
+    },
+    {
+     "id": "group-h3",
+     "name": "group helper 3",
+     "role": "member",
+     "state": "Stopped",
+     "resources": [
+      {
+       "id": "group-r3",
+       "kind": "repo",
+       "label": "group-3"
+      }
+     ]
+    }
+   ],
+   "resources": [
+    {
+     "id": "bridge",
+     "kind": "service",
+     "label": "bridge",
+     "sub": ":4100"
+    },
+    {
+     "id": "review",
+     "kind": "schedule",
+     "label": "review",
+     "sub": ":04 :19"
+    }
+   ]
+  },
+  {
+   "id": "site",
+   "label": "site",
+   "kind": "floor",
+   "manager": {
+    "id": "site-mgr",
+    "name": "site-mgr",
+    "role": "manager",
+    "state": "Working"
+   },
+   "members": [
+    {
+     "id": "site-h1",
+     "name": "site helper 1",
+     "role": "member",
+     "state": "Ready",
+     "resources": [
+      {
+       "id": "site-r1",
+       "kind": "repo",
+       "label": "site-1"
+      }
+     ]
+    },
+    {
+     "id": "site-h2",
+     "name": "site helper 2",
+     "role": "member",
+     "state": "Needs you",
+     "resources": [
+      {
+       "id": "site-r2",
+       "kind": "repo",
+       "label": "site-2"
+      }
+     ]
+    },
+    {
+     "id": "site-h3",
+     "name": "site helper 3",
+     "role": "member",
+     "state": "Stopped",
+     "resources": [
+      {
+       "id": "site-r3",
+       "kind": "repo",
+       "label": "site-3"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "engine",
+   "label": "engine",
+   "kind": "floor",
+   "manager": {
+    "id": "engine-mgr",
+    "name": "engine-mgr",
+    "role": "manager",
+    "state": "Working"
+   },
+   "members": [
+    {
+     "id": "engine-h1",
+     "name": "engine helper 1",
+     "role": "member",
+     "state": "Ready",
+     "resources": [
+      {
+       "id": "engine-r1",
+       "kind": "repo",
+       "label": "engine-1"
+      }
+     ]
+    },
+    {
+     "id": "engine-h2",
+     "name": "engine helper 2",
+     "role": "member",
+     "state": "Needs you",
+     "resources": [
+      {
+       "id": "engine-r2",
+       "kind": "repo",
+       "label": "engine-2"
+      }
+     ]
+    },
+    {
+     "id": "engine-h3",
+     "name": "engine helper 3",
+     "role": "member",
+     "state": "Stopped",
+     "resources": [
+      {
+       "id": "engine-r3",
+       "kind": "repo",
+       "label": "engine-3"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "docs",
+   "label": "docs",
+   "kind": "floor",
+   "manager": {
+    "id": "docs-mgr",
+    "name": "docs-mgr",
+    "role": "manager",
+    "state": "Working"
+   },
+   "members": [
+    {
+     "id": "docs-h1",
+     "name": "docs helper 1",
+     "role": "member",
+     "state": "Ready",
+     "resources": [
+      {
+       "id": "docs-r1",
+       "kind": "repo",
+       "label": "docs-1"
+      }
+     ]
+    },
+    {
+     "id": "docs-h2",
+     "name": "docs helper 2",
+     "role": "member",
+     "state": "Needs you",
+     "resources": [
+      {
+       "id": "docs-r2",
+       "kind": "repo",
+       "label": "docs-2"
+      }
+     ]
+    },
+    {
+     "id": "docs-h3",
+     "name": "docs helper 3",
+     "role": "member",
+     "state": "Stopped",
+     "resources": [
+      {
+       "id": "docs-r3",
+       "kind": "repo",
+       "label": "docs-3"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "roof": {
+  "members": [
+   {
+    "id": "gm",
+    "name": "gm",
+    "role": "manager",
+    "state": "Working"
+   }
+  ]
+ }
+}

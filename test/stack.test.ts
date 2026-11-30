@@ -51,11 +51,13 @@ test('closed, only the roof\'s names show; a floor out shows its own, moved just
 test('drawers and all: every floor they move, by the pose; the frame has room for the furthest', () => {
   const all = renderStackSvg(MODEL, { theme: THEME, opening: 'all', open: true });
   const N = MODEL.floors.length;   // the roof's index
-  // all: floor k out by 6.6·(roof − k), the roof stays
-  for (let k = 0; k < N; k++) { const u = 6.6 * (N - k), x = (-u * Math.cos(Math.PI / 6) * 34).toFixed(1), y = (u * 0.5 * 34).toFixed(1); assert.ok(all.includes(`.st-f${k}{transform:translate(${x}px,${y}px)}`), `all: floor ${k}`); }
+  // all: floor k out by 6.6·(roof − k) and (0.39.1) down by a station's height (1.75) for each floor above it; the roof stays
+  for (let k = 0; k < N; k++) { const u = 6.6 * (N - k), z = -1.75 * (N - k), x = (-u * Math.cos(Math.PI / 6) * 34).toFixed(1), y = (u * 0.5 * 34 - z * 34).toFixed(1); assert.ok(all.includes(`.st-f${k}{transform:translate(${x}px,${y}px)}`), `all: floor ${k}`); }
   assert.ok(all.includes(`.st-f${N}{transform:translate(0.0px,0.0px)}`), 'the roof stays');
   const drawers = renderStackSvg(MODEL, { theme: THEME, opening: 'drawers', open: true });
   assert.ok(drawers.includes('.st-f0{transform:translate(0.0px,0.0px)}') && /\.st-f1\{transform:translate\(\d/.test(drawers), 'drawers: the base stays, the floors above go back (to the upper right)');
+  // (0.39.1) and up, a station's height for each floor under it: floor 1 back 5.5 and up 1.75
+  assert.ok(drawers.includes(`.st-f1{transform:translate(${(5.5 * Math.cos(Math.PI / 6) * 34).toFixed(1)}px,${(-5.5 * 0.5 * 34 - 1.75 * 34).toFixed(1)}px)}`), 'drawers: floor 1 back and up');
   assert.equal(/st-slot\d/.test(drawers), false, 'drawers: no slot shells (nothing comes forward)');
   const vb = (s: string) => s.match(/viewBox="[^"]*"/)![0];
   assert.notEqual(vb(all), vb(renderStackSvg(MODEL, { theme: THEME })), 'all has a wider frame than one');
@@ -118,11 +120,12 @@ test('the stack as one SVG that plays by itself, in each opening: the same poses
     assert.match(r.svg, /@media \(prefers-reduced-motion:reduce\)\{[^{]*\{animation:none!important\}\}/);
     assert.ok(r.duration > 8000 && r.duration < 25000, `${opening}: ${r.duration} ms`);
     // what reduced motion shows (the rules under the keyframes): one closed, the others open
-    const rest = opening === 'one' ? '.st-f2{transform:translate(0.0px,0.0px)}' : (() => { const p = openPose(geo, opening)[2].u, C = Math.cos(Math.PI / 6); return `.st-f2{transform:translate(${(-p * C * 34).toFixed(1)}px,${(p * 0.5 * 34).toFixed(1)}px)}`; })();
+    const C = Math.cos(Math.PI / 6), at = (p: { u: number; z?: number }) => `transform:translate(${(-p.u * C * 34).toFixed(1)}px,${(p.u * 0.5 * 34 - (p.z ?? 0) * 34).toFixed(1)}px)`;
+    const rest = opening === 'one' ? '.st-f2{transform:translate(0.0px,0.0px)}' : `.st-f2{${at(openPose(geo, opening)[2])}}`;
     assert.ok(r.svg.includes(rest), `${opening}: rests ${rest}`);
-    // the hold reaches exactly the open pose: floor 2's furthest keyframe is its open pose's
-    const want = (opening === 'one' ? openPose(geo, 'one', 2) : openPose(geo, opening))[2].u, C = Math.cos(Math.PI / 6);
-    assert.ok(r.svg.includes(`transform:translate(${(-want * C * 34).toFixed(1)}px,${(want * 0.5 * 34).toFixed(1)}px)`), `${opening}: floor 2 reaches its open pose`);
+    // the hold reaches exactly the open pose, in the keyframes themselves (0.39.1: drawers once played toward the viewer)
+    const want = at((opening === 'one' ? openPose(geo, 'one', 2) : openPose(geo, opening))[2]), keys = /@keyframes st-f2-t\{[^@]*\}\}/.exec(r.svg)![0];
+    assert.ok(keys.includes(want), `${opening}: floor 2 reaches its open pose (${want})`);
   }
   assert.ok(renderStackAnimatedSvg(MODEL, { theme: THEME, cycle: ['chat'] }).duration < renderStackAnimatedSvg(MODEL, { theme: THEME }).duration, 'one: the host\'s cycle');
 });
@@ -205,4 +208,66 @@ test('the block as one SVG that plays by itself: its buildings in turn, one at a
   const just = renderBlockAnimatedSvg(BLOCK, { theme: THEME, opening: 'all', buildings: ['other'] });
   assert.equal(/@keyframes st-b0-/.test(just.svg), false, 'only the buildings asked for');
   assert.throws(() => renderBlockAnimatedSvg(BLOCK, { theme: THEME, buildings: ['away1'] }), /no stack building "away1"/);
+});
+
+// (0.39.1) Opened, nothing is drawn over what stands in front of it: every pair of things on different floors (each floor's
+// plate, what stands on it, its lettering on the slab's front edge) is either apart on the screen or painted back to front, in
+// true isometric depth, in every opening. With the old poses and layout a floor's manager stood under the slab above: red.
+const FOUR = JSON.parse(read('test/fixtures/stack/four-floors.stack.json')) as StackModel;
+type Box = { id: string; floor: number; lo: number[]; hi: number[] };
+/** the drawing's boxes, posed (each floor slid by u and raised by z), from the model's document */
+function posedBoxes(m: StackModel, pose: Record<number, { u: number; open: number; z?: number }>, geo: { floors: string[]; D: number; T: number; Z: number[] }, doc: Record<string, unknown>, svg: string): Box[] {
+  const out: Box[] = [];
+  const walk = (n: Record<string, unknown>, k: number, o: number[]) => {
+    const at = n.at as number[], size = n.size as number[], z = n.z !== undefined ? (n.z as number) : o[2];
+    const lo = [o[0] + at[0], o[1] + at[1], z], hi = [lo[0] + size[0], lo[1] + size[1], z + size[2]];
+    const id = n.id as string, kk = geo.floors.includes(id) ? geo.floors.indexOf(id) : k, p = pose[kk] ?? { u: 0 };
+    if (kk >= 0) for (const b of [lo, hi]) { b[1] += p.u; b[2] += p.z ?? 0; }
+    out.push({ id, floor: kk, lo, hi });
+    for (const c of (n.nodes as Record<string, unknown>[] | undefined) ?? []) walk(c, kk, [o[0] + at[0], o[1] + at[1], z + size[2]]);
+  };
+  for (const n of (doc as { scenes: { nodes: Record<string, unknown>[] }[] }).scenes[0].nodes) walk(n, -1, [0, 0, 0]);
+  // each floor's lettering: a thin box on its slab's front face, as long as its text
+  m.floors.forEach((f, k) => {
+    const size = Number(new RegExp(`data-lettering="${f.id}"><text[^>]*font-size="([\\d.]+)px`).exec(svg)![1]), p = pose[k] ?? { u: 0 };
+    out.push({ id: `lettering:${f.id}`, floor: k, lo: [0.45, geo.D + p.u, geo.Z[k] + 0.1 + (p.z ?? 0)], hi: [0.45 + (f.label.length * size * 0.62) / 34, geo.D + p.u + 0.01, geo.Z[k] + geo.T + (p.z ?? 0)] });
+  });
+  return out;
+}
+const hull = (b: Box) => { const pts: number[][] = []; for (const x of [b.lo[0], b.hi[0]]) for (const y of [b.lo[1], b.hi[1]]) for (const z of [b.lo[2], b.hi[2]]) pts.push([(x - y) * Math.cos(Math.PI / 6) * 34, (x + y) * 17 - z * 34]); return pts; };
+/** how deep two boxes' outlines overlap on the screen, px (0: apart) */
+function overlap(a: number[][], b: number[][]): number {
+  let least = Infinity;
+  for (const poly of [a, b]) for (let i = 0; i < poly.length; i++) for (let j = i + 1; j < poly.length; j++) {
+    const n = [poly[j][1] - poly[i][1], poly[i][0] - poly[j][0]], len = Math.hypot(n[0], n[1]); if (len < 1e-6) continue;
+    const pa = a.map(p => (p[0] * n[0] + p[1] * n[1]) / len), pb = b.map(p => (p[0] * n[0] + p[1] * n[1]) / len);
+    least = Math.min(least, Math.min(Math.max(...pa), Math.max(...pb)) - Math.max(Math.min(...pa), Math.min(...pb)));
+    if (least <= 0) return 0;
+  }
+  return least;
+}
+/** the pairs painted the wrong way round (or standing in each other) that show on the screen */
+function depthFaults(m: StackModel, opening: 'one' | 'drawers' | 'all', open: string | true): string[] {
+  const { stackDocument, openPose: posed } = { stackDocument: STACK.stackDocument, openPose: STACK.openPose };
+  const { doc, geo } = stackDocument(m), svg = renderStackSvg(m, { theme: THEME, opening, open });
+  const pose = opening === 'one' ? posed(geo, 'one', geo.floors.indexOf(open as string)) : posed(geo, opening);
+  const boxes = posedBoxes(m, pose, geo, doc, svg), at = (b: Box) => b.id.startsWith('lettering:') ? svg.indexOf(`data-lettering="${b.id.slice(10)}"`) : svg.indexOf(`data-item="${b.id}"`);
+  const ahead = (a: Box, b: Box) => [0, 1, 2].some(i => a.lo[i] >= b.hi[i] - 1e-6);
+  const faults: string[] = [];
+  for (const a of boxes) for (const b of boxes) {
+    if (a.floor === b.floor && !a.id.startsWith('lettering:') && !b.id.startsWith('lettering:')) continue;
+    if (!(pose[a.floor]?.open > 0) && !(pose[b.floor]?.open > 0)) continue;   // two floors closed: inside their walls
+    if (a === b || at(a) < 0 || at(b) < 0 || at(a) > at(b)) continue;   // a painted first
+    if (ahead(b, a) || overlap(hull(a), hull(b)) < 1) continue;          // b in front, or apart on the screen
+    faults.push(`${a.id} (floor ${a.floor}) under ${b.id} (floor ${b.floor})${ahead(a, b) ? '' : ': they stand in each other'}`);
+  }
+  return faults;
+}
+const STACK = await import('../src/iso-systems/stack/index.ts');
+
+test('opened (all, drawers, each floor in one): every floor\'s things, its plate and its lettering painted back to front, none standing in another', () => {
+  for (const m of [FOUR, MODEL]) {
+    for (const opening of ['all', 'drawers'] as const) assert.deepEqual(depthFaults(m, opening, true), [], `${m.id}, ${opening}`);
+    for (const f of m.floors) assert.deepEqual(depthFaults(m, 'one', f.id), [], `${m.id}, one: ${f.id}`);
+  }
 });

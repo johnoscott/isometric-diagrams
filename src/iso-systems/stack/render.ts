@@ -93,9 +93,9 @@ export function openingTimeline(m: StackModel, geo: StackGeometry, mode: StackMo
   const e = (k: number, t: number) => { const i = order.indexOf(k), o0 = REST0 + i * STAG, c0 = OPEN_END + HOLD + (order.length - 1 - i) * STAG; return t < c0 ? smooth((t - o0) / OUT) : 1 - smooth((t - c0) / BACK); };
   const at = (t: number) => {
     const p = closedPose(geo);
-    if (mode === 'all') for (const k of order) { const f = e(k, t); p[k] = { u: end[k].u * f, open: f }; }
-    // drawers: a cascade, each split carrying the floors above it
-    else for (const k of order) { let u = 0; for (let i = 1; i <= k; i++) u -= end[1].u * e(i, t); p[k] = { u, open: e(k, t) }; }
+    if (mode === 'all') for (const k of order) { const f = e(k, t); p[k] = { u: end[k].u * f, open: f, z: (end[k].z ?? 0) * f }; }
+    // drawers: a cascade, each split carrying the floors above it (back, and up)
+    else for (const k of order) { let u = 0, z = 0; for (let i = 1; i <= k; i++) { u += end[1].u * e(i, t); z += (end[1].z ?? 0) * e(i, t); } p[k] = { u, open: e(k, t), z }; }
     return p;
   };
   return { T: OPEN_END + HOLD + STAG * (order.length - 1) + BACK + REST1, at, rest: end };

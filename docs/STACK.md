@@ -35,8 +35,9 @@ and the calls above throw `StackModelError` (its `problems`) for a model with fa
 
 A **floor**: `label` is lettered along its slab's front edge, as given. `kind` is `base` (the floor the stack stands on, with
 resources only), `floor` (the default) or `remote` (drawn dashed: it runs elsewhere). Its `state` word may make it `off`
-(drawn faint). `manager` is a member at the back of the floor; `null` draws the empty desk with `words.emptyDesk`. `members`
-stand in the front row, a slot each in order: a member added at the end moves no one. `problems` is a count, shown as a badge.
+(drawn faint). `manager` is a member behind the members' row, in the column after the last member's; `null` draws the empty
+desk with `words.emptyDesk`. `members` stand in the front row, a slot each in order: a member added at the end moves no one.
+Nothing stands in the strip along a floor's back edge that the floor above overhangs when it is out (its headroom, 1.4). `problems` is a count, shown as a badge.
 
 A **member**: `{ id, name, sub?, role: 'manager' | 'member', state, mark?, plinth?, kept?, restarting?, resources? }`. Its
 `state` word is drawn as a ring round its avatar in its tone, and a glyph beside it (the state never reads by colour alone).
@@ -57,8 +58,8 @@ definition for all three.
 | `opening` | | Reduced motion shows |
 |---|---|---|
 | `one` (the default) | a floor slides out toward the viewer just as far as clears the floor above (D − (storey − slab), 6.6 grid units by default), its walls sinking and its place closed by a dark shell | the stack closed (or the floor open) |
-| `drawers` | every floor above the base slides back, a cascade, each further than the one under it | the stack open |
-| `all` | every floor below the roof slides out toward the viewer, a staircase, each clear of the one above; the roof stays | the stack open |
+| `drawers` | every floor above the base slides back, a cascade, each further than the one under it, and up by a station's height (`openGap`, 1.75) | the stack open |
+| `all` | every floor below the roof slides out toward the viewer, a staircase, each clear of the one above and down by a station's height (`openGap`) from it; the roof stays on its core | the stack open |
 
 ## Drawing
 
@@ -69,7 +70,11 @@ default: a 1.2 slab and 1.4 of headroom). Every floor's things are tagged by cla
 walls, `st-lab<k>` its names and glyphs, `st-slot<k>` its slot shell), and the pose is CSS rules inside the SVG.
 
 The paint order is bottom up, floor by floor (each floor's slot shell, plate, lettering, what stands on it, then its walls),
-which is right for the stack closed, slid back, and with floors out in front.
+which is right for the stack closed, slid back, and with floors out in front. (0.39.1) It is back to front in true isometric
+depth in every opening: opened every way at once, the floors spread apart by `openGap`, so what stands on a floor is lower
+than the slab above it, and nothing stands in the strip the floor above overhangs. The tests check it both ways: by the
+drawing's boxes in each opening, and in Chrome (no station under another floor's slab, every floor's name in sight). A
+floor's lettering is tagged `data-lettering="<floor id>"`.
 
 `renderStackAnimatedSvg(model, { theme, opening, cycle?, hold?, loop? })`: one SVG that plays by itself (CSS keyframes, no
 script): `one`, each floor of `cycle` (default: every floor with a manager or members) out in turn, held, back; `drawers`,

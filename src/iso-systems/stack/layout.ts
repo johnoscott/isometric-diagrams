@@ -63,15 +63,18 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
     const t = tone(f.state).tone, down = t === 'off' || t === 'critical' && f.kind === 'remote', remote = f.kind === 'remote';
     const ghost = remote || t === 'off';
     const kids: Node[] = [];
-    // the manager's slot: at the back, in the screen column after the last member's (a back slot in a front slot's column
-    // puts their names on top of each other); null: the empty desk, with the model's words
-    const mx = Math.min(W - PLINTH[0] - 0.4, -1.3 + SLOT * Math.max(1, f.members?.length ?? 0));
-    if (f.manager) kids.push(memberNode(k, f.manager, [mx, 0.4], ghost));
-    else if (f.manager === null) kids.push({ id: mine(k, `${f.id}-desk`), asset: 'block', role: 'slab', ghost: true, size: [2.0, 1.4, 0.7], at: [mx + 0.8, 1.2], label: m.words.emptyDesk, ...(m.words.emptyDeskSub ? { sub: m.words.emptyDeskSub } : {}) });
+    // (0.39.1) nothing stands in the back strip the floor above overhangs when a floor is out (its headroom, H − T): a floor's
+    // things are laid from the front edge back, the members' row at the front, the manager's slot behind it, clear of the strip
+    const clear = H - T + 0.5;
+    // the manager's slot: in the column after the last member's, clear of it (a back slot in a front slot's column puts their
+    // names on top of each other), so it can stand forward of the strip; null: the empty desk, with the model's words
+    const mx = Math.min(W - PLINTH[0] - 0.4, -0.2 + SLOT * Math.max(1, f.members?.length ?? 0));
+    if (f.manager) kids.push(memberNode(k, f.manager, [mx, clear], ghost));
+    else if (f.manager === null) kids.push({ id: mine(k, `${f.id}-desk`), asset: 'block', role: 'slab', ghost: true, size: [2.0, 1.4, 0.7], at: [mx + 0.8, clear + 0.8], label: m.words.emptyDesk, ...(m.words.emptyDeskSub ? { sub: m.words.emptyDeskSub } : {}) });
     // the members: the front row, left to right, a slot each
-    (f.members ?? []).forEach((x, i) => kids.push(memberNode(k, x, [0.6 + i * SLOT, D - PLINTH[1] - 0.3], ghost)));
-    // what is the floor's own (a base floor's services and schedules): in a row at the back, then the front
-    (f.resources ?? []).forEach((r, i) => kids.push({ ...resourceNode(k, r, [0.8 + (i % Math.ceil(W / 3.4)) * 3.4, i < W / 3.4 ? 1.2 : 4.4]), ...(ghost ? { ghost: true } : {}) }));
+    (f.members ?? []).forEach((x, i) => kids.push(memberNode(k, x, [0.6 + i * SLOT, D - PLINTH[1] - 0.1], ghost)));
+    // what is the floor's own (a base floor's services and schedules): in a row behind the strip, then one in front of it
+    (f.resources ?? []).forEach((r, i) => kids.push({ ...resourceNode(k, r, [0.8 + (i % Math.ceil(W / 3.4)) * 3.4, i < W / 3.4 ? clear + 0.2 : 4.6]), ...(ghost ? { ghost: true } : {}) }));
     kids.push({ id: mine(k, `${f.id}-door`), asset: 'gate', role: 'lead', size: [0.3, 1.4, 1.0], at: [0.25, 3.0], ...(ghost ? { ghost: true } : {}) });
     return { id: mine(k, f.id), asset: 'block', role: down ? 'grey' : f.kind === 'base' ? 'grey' : k === 1 && m.floors.length > 2 ? 'slab' : 'blue', size: [W, D, T], at: [0, 0], ...(k ? { z: Z[k] } : {}), ...(remote ? { ghost: true } : {}), nodes: kids };
   };

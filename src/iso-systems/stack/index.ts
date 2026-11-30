@@ -3,7 +3,7 @@ export { TONES, GLYPHS, URGENCY, checkStack, toneOf, rankTone, floorTone, pickIn
 export type { Tone, Glyph, ResourceKind, Resource, Member, Floor, StackModel, StackProblem } from './model.ts';
 export { renderStackSvg, renderStackAnimatedSvg, stackMarkSvg, stackDocument, StackModelError } from './render.ts';
 export type { StackSvgOptions, StackMarkOptions, StackAnimationOptions } from './render.ts';
-export { STACK_MODES, closedPose, openPose, clearance } from './pose.ts';
+export { STACK_MODES, closedPose, openPose, clearance, openGap } from './pose.ts';
 export type { StackMode, Pose } from './pose.ts';
 export { TONE_COLOURS } from './paint.ts';
 export { mountStack } from './mount.ts';

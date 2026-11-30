@@ -64,7 +64,7 @@ test('a stack live: update animates the difference only; opening, clicks and key
     const all = await ev<{ mode: string; base: string; roof: string }>(`s.setMode('all'); await tick(${motion === 'reduce' ? 50 : 1700});
       const tf = sel => getComputedStyle(document.querySelector('#s ' + sel)).transform;
       return { mode: s.mode, base: tf('.st-f0'), roof: tf('.st-f5') };`);
-    assert.equal(all.mode, 'all'); assert.match(all.base, /matrix\(1, 0, 0, 1, -971\.\d+, 561(\.\d+)?\)/, 'the base out by 6.6 × 5'); assert.match(all.roof, /none|matrix\(1, 0, 0, 1, 0, 0\)/);
+    assert.equal(all.mode, 'all'); assert.match(all.base, /matrix\(1, 0, 0, 1, -971\.\d+, 858\.5\)/, 'the base out by 6.6 × 5, and (0.39.1) down by 1.75 × 5'); assert.match(all.roof, /none|matrix\(1, 0, 0, 1, 0, 0\)/);
     if (motion === 'reduce') assert.equal(await ev<number>(`s.close(); return document.getElementById('s').getAnimations({ subtree: true }).length;`), 0, 'reduced motion: nothing moves, it is there');
     await ev(`s.dispose();`);
     assert.equal(await ev<string>(`return document.getElementById('s').innerHTML;`), '');
@@ -119,7 +119,7 @@ test('a block live: one building open at a time, clicks across buildings and the
       document.querySelector('#b [data-building="other"] [data-item="o-design"][data-part="block"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick(100);
       return { ...out, esc: b.opened ?? null };`);
     assert.equal(a.mode, 'all'); assert.deepEqual(a.opened, { building: 'other' });
-    assert.match(a.base, /matrix\(1, 0, 0, 1, -388\.\d+, 224\.\d+\)/, 'the other building\'s base out by 6.6 × 2');
+    assert.match(a.base, /matrix\(1, 0, 0, 1, -388\.\d+, 343\.4\)/, 'the other building\'s base out by 6.6 × 2, and (0.39.1) down by 1.75 × 2');
     assert.equal(a.under, 0, 'across the street, unnamed under the staircase');
     assert.equal(a.esc, null, 'Escape closes');
     if (motion === 'reduce') assert.equal(await ev<number>(`b.open('ours'); return document.getElementById('b').getAnimations({ subtree: true }).length;`), 0);
@@ -180,4 +180,59 @@ test('the block exported: a floor\'s names move with it while it plays', { skip:
     assert.ok(r.n > 0 && r.plate < -40, `the floor comes out (${r.plate.toFixed(1)} px)`);
     assert.ok(Math.abs(r.label - r.plate) < 0.5, `its names with it (${r.label.toFixed(1)} px against ${r.plate.toFixed(1)} px)`);
   }, '1400,1000', { html, csp: null });
+});
+
+// (0.39.1) Opened every way at once, as a host shows a group: four floors, each with a manager and three helpers. Asked of
+// Chrome itself (what is on top at a point): no point of any station (its plinth, its avatar) has another floor's slab over
+// it, and every letter of every floor's name is on top where it is drawn. Red with 0.39.0's poses and layout.
+test('a stack opened all and drawers: no station under another floor\'s slab, every floor\'s name in sight', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const { renderStackSvg } = await import('../src/iso-systems/stack/index.ts');
+  const { readFileSync } = await import('node:fs');
+  const FOUR = JSON.parse(readFileSync(new URL('./fixtures/stack/four-floors.stack.json', import.meta.url), 'utf8'));
+  const THEME = readFileSync(new URL('../themes/default.yaml', import.meta.url), 'utf8');
+  const js = new TextEncoder().encode('document.title = "ready"; window.__none = {};');
+  // a page each: a still's pose is a style sheet of its own, not scoped (two on one page pose each other)
+  for (const opening of ['all', 'drawers'] as const) await drivePage(chrome!, js, '__none', async ({ ev, until }) => {
+    await until(`document.title === 'ready'`, 'the page');
+    const r = await ev<{ opening: string; stations: number; points: number; covered: string[]; letters: number; hidden: string[] }[]>(`
+      const floors = ${JSON.stringify([...FOUR.floors.map((f: { id: string }) => f.id), `${FOUR.id}-roof`])};
+      const ids = ${JSON.stringify(FOUR.floors.flatMap((f: { manager: { id: string }; members: { id: string }[] }) => [f.manager, ...f.members].map(x => x.id)))};
+      const out = [];
+      for (const box of document.querySelectorAll('[data-opening]')) {
+        const res = { opening: box.dataset.opening, stations: 0, points: 0, covered: [], letters: 0, hidden: [] };
+        const floorOf = e => { const g = e.closest('[class*="st-f"]'); const k = g && /\\bst-f(\\d+)\\b/.exec(g.getAttribute('class')); return k ? Number(k[1]) : -1; };
+        for (const id of ids) {
+          const parts = [...box.querySelectorAll('[data-item="' + id + '"][data-part="block"], [data-item="' + id + '-plinth"][data-part="block"]')];
+          if (!parts.length) continue; res.stations++;
+          const k = floorOf(parts[0]);
+          for (const part of parts) {
+            const b = part.getBoundingClientRect();
+            for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) {
+              const x = b.left + b.width * i / 8, y = b.top + b.height * j / 8, stack = document.elementsFromPoint(x, y), mine = stack.findIndex(e => part.contains(e));
+              if (mine < 0) continue; res.points++;
+              const over = stack.slice(0, mine).find(e => { const it = e.closest('[data-item]'); return it && floors.includes(it.getAttribute('data-item')) && floors.indexOf(it.getAttribute('data-item')) !== k; });
+              if (over) res.covered.push(id + ' under ' + over.closest('[data-item]').getAttribute('data-item'));
+            }
+          }
+        }
+        for (const t of box.querySelectorAll('[data-lettering] text')) {
+          const m = t.getScreenCTM();
+          for (let i = 0; i < t.getNumberOfChars(); i++) {
+            if (!t.textContent[i].trim()) continue;
+            const e = t.getExtentOfChar(i), p = new DOMPoint(e.x + e.width / 2, e.y + e.height * 0.6).matrixTransform(m);
+            res.letters++;
+            const top = document.elementFromPoint(p.x, p.y);
+            if (top !== t) res.hidden.push(res.opening + ' ' + t.closest('[data-lettering]').getAttribute('data-lettering') + '[' + i + '] at ' + Math.round(p.x) + ',' + Math.round(p.y) + ' under ' + (top ? top.outerHTML.slice(0, 90) + ' in ' + (top.parentNode.parentNode.getAttribute?.('class') ?? '') + '/' + (top.parentNode.getAttribute?.('class') ?? '') : 'nothing'));
+          }
+        }
+        out.push(res);
+      }
+      return out;`);
+    for (const x of r) {
+      assert.ok(x.stations === 16 && x.points > 400, `${x.opening}: every station sampled (${x.stations}, ${x.points} points)`);
+      assert.deepEqual([...new Set(x.covered)], [], `${x.opening}: no station under another floor's slab`);
+      assert.ok(x.letters >= 20, `${x.opening}: the floors' names sampled (${x.letters} letters)`);
+      assert.deepEqual(x.hidden, [], `${x.opening}: every floor's name in sight`);
+    }
+  }, '1100,1200', { html: `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} svg{width:1100px;display:block}</style></head><body><div data-opening="${opening}">${renderStackSvg(FOUR, { theme: THEME, opening, open: true })}</div><script type="module" src="page.js"></script></body></html>`, csp: null });
 });

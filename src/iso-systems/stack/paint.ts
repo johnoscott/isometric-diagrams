@@ -78,7 +78,7 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
     const f = m.floors[k], s = slab[k], ink = s && lightness(s.lft) > 0.6 ? '#2a2c33' : '#ffffff';
     const [tx, ty] = iso(0.45, D, Z[k] + 0.27);
     const size = Math.min(T * S * 0.72, ((W - 1.2) * S) / Math.max(1, f.label.length * 0.66));
-    return `<g class="st-f${k}"><text transform="matrix(${C.toFixed(4)} 0.5 0 1 ${tx.toFixed(1)} ${ty.toFixed(1)})" font-size="${size.toFixed(1)}px" font-weight="800" letter-spacing="1" fill="${ink}" font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif">${esc(f.label)}</text>${f.problems ? badge(k, f.problems) : ''}</g>`;
+    return `<g class="st-f${k}" data-lettering="${esc(floors[k])}"><text transform="matrix(${C.toFixed(4)} 0.5 0 1 ${tx.toFixed(1)} ${ty.toFixed(1)})" font-size="${size.toFixed(1)}px" font-weight="800" letter-spacing="1" fill="${ink}" font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif">${esc(f.label)}</text>${f.problems ? badge(k, f.problems) : ''}</g>`;
   }
   function badge(k: number, n: number): string {
     const [x, y] = iso(W - 0.6, D, Z[k] + T / 2);
