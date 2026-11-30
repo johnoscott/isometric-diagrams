@@ -551,3 +551,152 @@ test('autoplay="visible" plays once: at its end a scroll, away and back, Enlarge
   await d.ev(`${FULL} el.removeAttribute('loop'); el.setAttribute('rate', '20'); const p = el.parentNode; el.remove(); await tick(60); p.prepend(el); await tick(60); scrollTo(0, 0);`); await d.until('(t => !!t && !t.playing && t.time > 0 && t.time === t.duration)(document.querySelector("isometric-diagram").transport)', 'to its end again');
   await d.ev(`${FULL} el.setAttribute('rate', '1'); r.querySelector('.still').click(); await tick(60); r.querySelector('.still').click();`); await d.until('(t => t.playing && t.time > 0 && t.time < 5000)(document.querySelector("isometric-diagram").transport)', 'Motion off, and on again');
 }));
+
+// ---------- 0.40.0: a stack in the element, opened ----------
+// A host's group drawn in the element: el.stack and opening/open. What renderStackSvg draws (each floor's name, the badges,
+// the rings and glyphs), fitted when it opens; zoomed and moved by the reader, no station is under another floor's slab and
+// every letter in view is on top (asked of Chrome, in the element's own shadow root); a double click fits; enlarged, it is all there.
+const FOUR_FLOORS = (() => { const m = JSON.parse(read('test/fixtures/stack/four-floors.stack.json')); m.floors[1].problems = 2; return m; })();
+const COUNTED = { lettering: '[data-lettering]', glyphs: '[data-glyph]', rings: '[data-ring]', badges: '.st-problems' };
+const COVER = `const floors = ${JSON.stringify([...FOUR_FLOORS.floors.map((f: { id: string }) => f.id), `${FOUR_FLOORS.id}-roof`])};
+  const ids = ${JSON.stringify(FOUR_FLOORS.floors.flatMap((f: { manager: { id: string }; members: { id: string }[] }) => [f.manager, ...f.members].map(x => x.id)))};
+  const res = { stations: 0, points: 0, covered: [], letters: 0, hidden: [] }, inside = (x, y) => x > st.left + 1 && x < st.right - 1 && y > st.top + 1 && y < st.bottom - 1;
+  const floorOf = e => { const g = e.closest('[class*="st-f"]'); const k = g && /\\bst-f(\\d+)\\b/.exec(g.getAttribute('class')); return k ? Number(k[1]) : -1; };
+  for (const id of ids) {
+    const parts = [...svg.querySelectorAll('[data-item="' + id + '"][data-part="block"], [data-item="' + id + '-plinth"][data-part="block"]')];
+    if (!parts.length) continue;
+    const k = floorOf(parts[0]); let seen = false;
+    for (const part of parts) {
+      const b = part.getBoundingClientRect();
+      for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) {
+        const x = b.left + b.width * i / 8, y = b.top + b.height * j / 8;
+        if (!inside(x, y)) continue;
+        const stack = r.elementsFromPoint(x, y), mine = stack.findIndex(e => part.contains(e));
+        if (mine < 0) continue; res.points++; seen = true;
+        const over = stack.slice(0, mine).find(e => { const it = e.closest('[data-item]'); return it && floors.includes(it.getAttribute('data-item')) && floors.indexOf(it.getAttribute('data-item')) !== k; });
+        if (over) res.covered.push(id + ' under ' + over.closest('[data-item]').getAttribute('data-item'));
+      }
+    }
+    if (seen) res.stations++;
+  }
+  for (const t of svg.querySelectorAll('[data-lettering] text')) {
+    const m = t.getScreenCTM();
+    for (let i = 0; i < t.getNumberOfChars(); i++) {
+      if (!t.textContent[i].trim()) continue;
+      const e = t.getExtentOfChar(i), p = new DOMPoint(e.x + e.width / 2, e.y + e.height * 0.6).matrixTransform(m);
+      if (!inside(p.x, p.y)) continue;
+      res.letters++;
+      const top = r.elementFromPoint(p.x, p.y);
+      if (top !== t) res.hidden.push(t.closest('[data-lettering]').getAttribute('data-lettering') + '[' + i + '] under ' + (top ? top.outerHTML.slice(0, 80) : 'nothing'));
+    }
+  }
+  return res;`;
+test('a stack in the element (0.40.0): opened all and drawers as the still draws it, fitted; zoomed and moved, nothing covered; a double click fits; enlarged', opts, async () => {
+  const { renderStackSvg } = await import('../src/iso-systems/stack/index.ts');
+  const THEME = read('themes/default.yaml');
+  for (const opening of ['all', 'drawers'] as const) {
+    const still = renderStackSvg(FOUR_FLOORS, { theme: THEME, opening, open: true, mode: 'light' });
+    const want = Object.fromEntries(Object.entries(COUNTED).map(([k, sel]) => [k, (still.match(new RegExp(sel.startsWith('.') ? `class="${sel.slice(1)}"` : `${sel.slice(1, -1)}="`, 'g')) ?? []).length]));
+    assert.deepEqual([want.lettering, want.badges], [4, 1], 'the still: four names, one badge');
+    assert.ok(want.glyphs > 0 && want.rings > 0, 'the still: glyphs and rings');
+    await page(`<isometric-diagram id="e" mode="light" opening="${opening}" open label="Group"></isometric-diagram>`, async d => {
+      await d.ev(`document.querySelector('isometric-diagram').stack = ${JSON.stringify(FOUR_FLOORS)};`);
+      await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg [data-lettering]')`, 'the stack drawn');
+      await d.ev(OWN);
+      const got = await d.ev<Record<string, number> & { vb: string; label: string }>(`${ZOOM} return { ${Object.entries(COUNTED).map(([k, sel]) => `${k}: svg.querySelectorAll('${sel}').length`).join(', ')}, vb, label: root.getAttribute('aria-label') };`);
+      assert.deepEqual({ lettering: got.lettering, glyphs: got.glyphs, rings: got.rings, badges: got.badges }, want, `${opening}: what the still has`);
+      assert.equal(got.vb, /viewBox="([^"]+)"/.exec(still)![1], `${opening}: the still's view`);
+      assert.equal(got.label, 'Group');
+      await fitted(d, `${opening}: fitted when it opens`);
+      // the opened pose is the still's: a floor's transform as Chrome has it
+      const pose = await d.ev<string>(`${ZOOM} return getComputedStyle(svg.querySelector('.st-f2')).transform;`);
+      assert.notEqual(pose, 'none', `${opening}: posed open`);
+      const whole = await d.ev<{ stations: number; points: number; covered: string[]; letters: number; hidden: string[] }>(`${ZOOM} ${COVER}`);
+      assert.equal(whole.stations, 16, `${opening}: fitted, every station in view`);
+      assert.deepEqual([whole.covered, whole.hidden], [[], []], `${opening}: fitted, nothing covered`);
+      assert.ok(whole.letters >= 20, `${opening}: fitted, the names sampled (${whole.letters})`);
+      // closer, on the first floor's name, and moved
+      const name = await d.ev<{ x: number; y: number }>(`${ZOOM} const b = svg.querySelectorAll('[data-lettering] text')[1].getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };`);
+      for (let i = 0; i < 4; i++) await wheel(d, name, -100, META);
+      await drag(d, await spot(d, 0.5, 0.5), await spot(d, 0.6, 0.55));
+      const v = await view(d);
+      assert.ok(v.closer && v.times > 1.5, `${opening}: closer (${v.times.toFixed(2)} times)`);
+      const near_ = await d.ev<{ stations: number; points: number; covered: string[]; letters: number; hidden: string[] }>(`${ZOOM} ${COVER}`);
+      assert.ok(near_.stations >= 2 && near_.points > 50, `${opening}: closer, stations in view (${near_.stations}, ${near_.points} points)`);
+      assert.ok(near_.letters >= 3, `${opening}: closer, a name in view (${near_.letters} letters)`);
+      assert.deepEqual([near_.covered, near_.hidden], [[], []], `${opening}: closer, nothing covered`);
+      const p = await spot(d, 0.5, 0.5);
+      for (const n of [1, 2]) { await press(d, p, 'mousePressed', n); await press(d, p, 'mouseReleased', n); }
+      await d.ev('await tick(60);'); await fitted(d, `${opening}: a double click fits`);
+      // enlarged: the same picture, in the dialog
+      const big = await d.ev<{ open: boolean; lettering: number; badges: number }>(`${FULL} el.expand(); await tick(80); const s = r.querySelector('dialog .iso-play-stage svg'); return { open: el.expanded, lettering: s?.querySelectorAll('[data-lettering]').length ?? 0, badges: s?.querySelectorAll('.st-problems').length ?? 0 };`);
+      assert.deepEqual(big, { open: true, lettering: 4, badges: 1 }, `${opening}: enlarged`);
+      await d.ev(`${FULL} el.collapse(); await tick(60);`);
+    })();
+  }
+});
+
+test('a stack in the element (0.40.0): the opening changed by attribute, a fault said in words, and the text again when it is unset', opts, page(`<isometric-diagram mode="light"><script type="text/yaml">\n${BUILD}</script></isometric-diagram>`, async d => {
+  const S = `const el = document.querySelector('isometric-diagram'), r = el.shadowRoot, f2 = () => getComputedStyle(r.querySelector('.iso-play-stage svg .st-f2')).transform;`;
+  await d.ev(`${S} el.stack = ${JSON.stringify(FOUR_FLOORS)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('svg [data-lettering]')`, 'the stack drawn');
+  const closed = await d.ev<string>(`${S} return f2();`);
+  const all = await d.ev<string>(`${S} el.setAttribute('opening', 'all'); el.setAttribute('open', ''); await tick(80); return f2();`);
+  const drawers = await d.ev<string>(`${S} el.setAttribute('opening', 'drawers'); await tick(80); return f2();`);
+  assert.equal(new Set([closed, all, drawers]).size, 3, 'closed, all and drawers, each its own pose');
+  const one = await d.ev<string>(`${S} el.setAttribute('opening', 'one'); el.setAttribute('open', '${FOUR_FLOORS.floors[2].id}'); await tick(80); return f2();`);
+  assert.notEqual(one, closed, 'one: that floor out');
+  const fault = await d.ev<string>(`${S} el.setAttribute('opening', 'sideways'); await tick(80); return r.querySelector('.iso-play-problem')?.textContent ?? '';`);
+  assert.match(fault, /no opening "sideways"/);
+  assert.ok((await d.ev<string[]>('return B.events;')).includes('isometric-error'));
+  const back = await d.ev<{ stack: boolean; items: number }>(`${S} el.removeAttribute('opening'); el.removeAttribute('open'); el.stack = undefined; await tick(80); const s = r.querySelector('.iso-play-stage svg'); return { stack: !!s?.querySelector('[data-lettering]'), items: s?.querySelectorAll('[data-item]').length ?? 0 };`);
+  assert.equal(back.stack, false); assert.ok(back.items > 10, 'the text drawn again');
+}));
+
+// (0.40.0) A stack in a box with a height of its own: fitted both ways, the smaller scale winning: a short wide box and a tall
+// narrow one hold the whole opened drawing; the same after a zoom and a double click, after Enlarge, and when the box changes.
+// In a box of the drawing's own height, as before: its width.
+test('a stack in the element (0.40.0): fitted to the box both ways, short and wide or tall and narrow; after a double click, Enlarge, and a new size', opts, page(`<isometric-diagram id="wide" mode="light" opening="all" open></isometric-diagram><isometric-diagram id="tall" mode="light" opening="all" open></isometric-diagram><isometric-diagram id="free" mode="light" opening="all" open></isometric-diagram>`, async d => {
+  // (sizes as CSSOM: the page's CSP takes no style attribute)
+  await d.ev(`const S = (id, w, h) => Object.assign(document.getElementById(id).style, { width: w, height: h }); S('wide', '900px', '300px'); S('tall', '300px', '700px'); S('free', '600px', '');`);
+  await d.ev(`for (const el of document.querySelectorAll('isometric-diagram')) el.stack = ${JSON.stringify(FOUR_FLOORS)};`);
+  await d.until(`[...document.querySelectorAll('isometric-diagram')].every(el => el.shadowRoot.querySelector('.iso-play-stage svg [data-lettering]'))`, 'the stacks drawn');
+  await d.ev('await tick(100);');
+  /** the box, the drawing's box, and whatever of the drawing (names, stations, slabs) is outside the box */
+  const inside = (id: string) => d.ev<{ box: number[]; svg: number[]; out: string[]; things: number }>(`
+    const el = document.getElementById('${id}'), b = el.getBoundingClientRect(), s = el.shadowRoot.querySelector('.iso-play-stage svg'), r = s.getBoundingClientRect();
+    const out = [], parts = s.querySelectorAll('[data-lettering] text, [data-part="block"]');
+    for (const p of parts) { const q = p.getBoundingClientRect(); if (q.left < b.left - 1 || q.right > b.right + 1 || q.top < b.top - 1 || q.bottom > b.bottom + 1) out.push((p.closest('[data-item]')?.getAttribute('data-item') ?? p.closest('[data-lettering]')?.getAttribute('data-lettering')) + ' ' + [q.left, q.top, q.right, q.bottom].map(Math.round).join(',')); }
+    return { box: [b.left, b.top, b.right, b.bottom].map(Math.round), svg: [r.left, r.top, r.right, r.bottom].map(Math.round), out, things: parts.length };`);
+  const whole = async (id: string, what: string) => {
+    const x = await inside(id);
+    assert.ok(x.things > 40, `${id}: ${what}: the drawing's parts (${x.things})`);
+    assert.deepEqual(x.out, [], `${id}: ${what}: all of it inside the box ${x.box.join(',')} (the drawing at ${x.svg.join(',')})`);
+    return x;
+  };
+  const w = await whole('wide', 'opened'), t = await whole('tall', 'opened');
+  assert.ok(w.svg[3] - w.svg[1] <= 300 && w.svg[3] - w.svg[1] >= 290, `wide: as tall as the box (${w.svg[3] - w.svg[1]})`);
+  assert.ok(t.svg[2] - t.svg[0] >= 295, `tall: as wide as the box (${t.svg[2] - t.svg[0]})`);
+  // a box of its own height: the drawing's width, as before
+  const free = await d.ev<{ w: number; h: number; vb: number[] }>(`const s = document.getElementById('free').shadowRoot.querySelector('.iso-play-stage svg'), r = s.getBoundingClientRect(); return { w: r.width, h: r.height, vb: s.getAttribute('viewBox').split(' ').map(Number) };`);
+  near(free.w, 600, 1, 'free: the width'); near(free.h, 600 * free.vb[3] / free.vb[2], 2, 'free: its own height');
+  // closer, then a double click: fitted, and whole
+  await d.ev(OWN);
+  for (let i = 0; i < 3; i++) await wheel(d, await spot(d, 0.5, 0.5), -100, META);
+  assert.ok((await view(d)).closer, 'wide: closer');
+  const p = await spot(d, 0.5, 0.5);
+  for (const n of [1, 2]) { await press(d, p, 'mousePressed', n); await press(d, p, 'mouseReleased', n); }
+  await d.ev('await tick(60);'); await fitted(d, 'wide: a double click fits'); await whole('wide', 'after a double click');
+  // enlarged: the dialog's size, not the box's; back: the box's again
+  const big = await d.ev<number>(`${FULL} el.expand(); await tick(80); return r.querySelector('dialog .iso-play-stage svg').getBoundingClientRect().height;`);
+  assert.ok(big > 400, `enlarged: taller than the box (${Math.round(big)})`);
+  await d.ev(`${FULL} el.collapse(); await tick(80);`);
+  await whole('wide', 'back from Enlarge');
+  // the box changed
+  await d.ev(`document.getElementById('wide').style.height = '200px'; document.getElementById('tall').style.width = '220px'; await tick(150);`);
+  const w2 = await whole('wide', 'at 200 px'); await whole('tall', 'at 220 px wide');
+  assert.ok(w2.svg[3] - w2.svg[1] <= 200, 'wide: as tall as the new box');
+  await d.ev(`document.getElementById('wide').style.height = ''; await tick(150);`);
+  const grown = await d.ev<number>(`return document.getElementById('wide').shadowRoot.querySelector('.iso-play-stage svg').getBoundingClientRect().height;`);
+  assert.ok(grown > 300, `wide: with no height of its own, its width's (${Math.round(grown)})`);
+}));

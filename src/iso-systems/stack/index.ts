@@ -6,7 +6,7 @@ export type { StackSvgOptions, StackMarkOptions, StackAnimationOptions } from '.
 export { STACK_MODES, closedPose, openPose, clearance, openGap } from './pose.ts';
 export type { StackMode, Pose } from './pose.ts';
 export { TONE_COLOURS } from './paint.ts';
-export { mountStack } from './mount.ts';
+export { mountStack, stackCssom } from './mount.ts';
 export type { MountStackOptions, MountedStack } from './mount.ts';
 // (0.38.0) block/1: several stacks on one block
 export { checkBlock, blockDrawing, renderBlockSvg, renderBlockAnimatedSvg, buildingStack } from './block.ts';

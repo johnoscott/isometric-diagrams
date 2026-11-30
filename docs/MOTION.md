@@ -190,13 +190,29 @@ a drawing with neither is drawn, and its file's own `ants:` march (0.19.0; befor
 | `expand` | `off`: no **Enlarge** button (0.18.0; by default there is one, in the corner, shown when the drawing is pointed at or by keyboard, always on a touch screen). It opens the same player, as it is, in a dialog nearly the size of the window; Esc or ✕ closes it and the focus goes back. Not on a `#still`. |
 | `zoom` | `off`: no zoom and pan (0.19.0; by default a reader has both, 1 to 8 times). On the page the wheel scrolls the page, as anywhere, and says once how to zoom; with ⌘ or Ctrl, or a trackpad's pinch, it zooms about the pointer, and two fingers zoom and move it on a touch screen (one scrolls the page). Enlarged, the wheel alone zooms and one finger moves it. Closer, a drag moves it, never off its edge, and a double click fits it. Keys on the drawing: `+`, `−`, `0`, and Shift with the arrows (the arrows alone step; with no steps, they move it too). Buttons: **Zoom out**, **Zoom in** and **Fit**, shown when the drawing is pointed at or by keyboard (on a touch screen Fit, once it is closer; all three enlarged). It is on top of the document's own camera, kept when it is enlarged and when the same drawing is drawn again, and never stored. Not on a `#still`. Not part of the drawing: nothing exported has it. |
 | `links` | It follows the page's `#step=3`, `#t=0.5` (how far into the step) and `#still` (one picture, no controls). |
+| `opening`, `open` | (0.40.0) For a stack (`el.stack`): `one`, `drawers` or `all` (default `one`); `open` with no value opens the whole opening, `open="<floor id>"` that floor (in `one`); without it, closed. |
 
-Its properties are `source`, `theme`, `motion` (a document as data), `transport` and `expanded`; its methods, `expand()` (whether it is, after) and `collapse()`. Its events are `expand`, `collapse`, `beat` (`detail.beat`, `detail.how`),
+Its properties are `source`, `theme`, `motion` (a document as data), `stack`, `transport` and `expanded`; its methods, `expand()` (whether it is, after) and `collapse()`. Its events are `expand`, `collapse`, `beat` (`detail.beat`, `detail.how`),
 `play`, `pause`, `end`, `loop`, `isometric-ready` and `isometric-error` (a fault is also said in its place, in words). Arrow keys step; on
 the player itself, Space plays and pauses. With `mountPlayer`, zoom is yours to ask for: `zoom: true`.
 
 A reader without the script sees what is in the element besides the text. `isodiag build` writes a still there: **it is a command of the repository (`bin/isodiag.mjs`), not in the npm package**. `isodiag build PAGE.html -o OUT.html` writes one for
 each element whose text is in a `<script type="text/yaml">`, in its mode and treatment; run again, it replaces the stills it wrote.
+
+**A stack** (0.40.0): `el.stack = model` (a stack/1 model, as data) draws it as `renderStackSvg` does (each floor's name, the
+badges, the avatars, their rings and glyphs, in the element's theme and mode), in the `opening` and `open` its attributes ask
+for, fitted when it opens (to the element's width and, when the element has a height of its own, its height: the smaller
+scale wins), with the element's zoom, pan, double click to fit and Enlarge. Nothing plays and there are no
+controls. Its styles and its pose go on as CSSOM, so it too runs under `script-src 'self'` alone. A model with faults is said
+in words in its place; `el.stack = undefined` draws the element's text again.
+
+```html
+<isometric-diagram opening="all" open label="The group"></isometric-diagram>
+<script type="module">
+  import './isometric-diagram.js';
+  document.querySelector('isometric-diagram').stack = model;
+</script>
+```
 
 **Your own marks** (0.18.0): icons and screen faces a drawing names (`deco: [{ icon: ours }]`, `face: ours`). The engine has nobody's. Register them with the element's own script: each
 of the package's bundles keeps its own, so `registerMarks` from another doesn't reach it. Elements already on the page are drawn again, where they were in their motion.

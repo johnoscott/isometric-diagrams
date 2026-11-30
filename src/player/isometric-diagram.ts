@@ -22,10 +22,18 @@ import { compareScenes } from '../iso-objects/diff-compare.ts';
 import { COMPARE_CSS, mountCompare, type ComparePlayer } from '../iso-viewer/compare.ts';
 import { mountPlayer, playersMoved, PLAY_CSS, type Player } from '../iso-viewer/play.ts';
 import type { Transport } from '../iso-viewer/transport.ts';
+import type { Played } from '../iso-viewer/play.ts';
+import { stackCssom } from '../iso-systems/stack/mount.ts';
+import type { StackModel } from '../iso-systems/stack/model.ts';
+import type { StackMode } from '../iso-systems/stack/pose.ts';
 import THEME from '../../themes/default.yaml';
 
 const HOST_CSS = ':host{display:block}:host([hidden]){display:none}.iso-play-problem{margin:0;padding:10px 12px;border:1px solid #c9463d;border-radius:8px;color:#c9463d;font:13px/1.5 system-ui,sans-serif;white-space:pre-wrap}'
   + '.iso-frame{position:relative}'
+  // (0.40.0) a stack in a box with a height of its own (the host's height): no taller than it, fitted both ways (the svg's own
+  // meet); in a box of its own height the percentages are nothing, and it is the width's, as before
+  + '.iso-boxed{height:100%}.iso-boxed>.iso-play{height:100%;display:flex;flex-direction:column}.iso-boxed>.iso-play>*{flex:none}'
+  + '.iso-boxed>.iso-play>.iso-play-stage{flex:0 1 auto;min-height:0}.iso-boxed>.iso-play>.iso-play-stage svg{max-height:100%}'
   + '.iso-enlarge{position:absolute;top:10px;right:10px;box-sizing:border-box;width:36px;height:36px;display:grid;place-items:center;padding:0;border:1px solid #000;border-radius:10px;background:#fff;color:#000;box-shadow:0 2px 0 #000;cursor:pointer;opacity:0}'
   + '.iso-enlarge[hidden]{display:none}:host(:hover) .iso-enlarge,.iso-enlarge:focus-visible{opacity:1}@media (hover:none){.iso-enlarge{opacity:1}}@media print{.iso-enlarge{display:none}}'
   + '.iso-enlarge:focus-visible,.iso-full-close:focus-visible{outline:2px solid #2a64d6;outline-offset:2px}'
@@ -41,8 +49,11 @@ let sheet: CSSStyleSheet | undefined;
 const Base = (typeof HTMLElement === 'function' ? HTMLElement : class {}) as typeof HTMLElement;
 
 export class IsometricDiagram extends Base {
-  static readonly observedAttributes = ['ambient', 'autoplay', 'compare', 'controls', 'expand', 'label', 'loop', 'mode', 'rate', 'reduced-motion', 'scene', 'treatment', 'zoom'];
+  static readonly observedAttributes = ['ambient', 'autoplay', 'compare', 'controls', 'expand', 'label', 'loop', 'mode', 'open', 'opening', 'rate', 'reduced-motion', 'scene', 'treatment', 'zoom'];
   #source: string | undefined;
+  #stack: StackModel | undefined;
+  /** what the player shows: a drawing's text, or a stack */
+  #kind: 'source' | 'stack' | undefined;
   #theme: string | undefined;
   #motion: MotionDoc | undefined;
   #player: Player | undefined;
@@ -83,6 +94,11 @@ export class IsometricDiagram extends Base {
   /** (compare) whether what was removed stays as a ghost (default: it does) */
   get ghosts(): boolean { return this.#ghosts; }
   set ghosts(v: boolean) { this.#ghosts = v; this.#later(); }
+  /** (0.40.0) a stack/1 model, drawn as renderStackSvg draws it (its lettering, badges, avatars, theme), in the opening the
+   *  attributes ask for: `opening` one, drawers or all (default one), `open` (no value: the whole opening; a floor's id: that
+   *  floor, in one). Set, it is drawn instead of the text; undefined, the text again */
+  get stack(): StackModel | undefined { return this.#stack; }
+  set stack(v: StackModel | undefined) { this.#stack = v; this.#later(); }
   /** the theme's text (default: the engine's) */
   get theme(): string { return this.#theme ?? THEME; }
   set theme(v: string | undefined) { this.#theme = v; this.#later(); }
@@ -120,7 +136,7 @@ export class IsometricDiagram extends Base {
     if (name === 'loop') tr.loop = now !== null;
     else if (name === 'rate') tr.rate = rateOf(now);
     else if (name === 'ambient') tr.ambient = now === null ? tr.timeline.ambient === 'on' : now !== 'off';
-    else { if (name !== 'mode' && name !== 'scene' && name !== 'treatment') this.#end(); this.#later(); }
+    else { if (name !== 'mode' && name !== 'scene' && name !== 'treatment' && name !== 'open' && name !== 'opening') this.#end(); this.#later(); }
   }
   /** once, after everything set together */
   readonly #later = () => {
@@ -131,6 +147,9 @@ export class IsometricDiagram extends Base {
 
   #draw() {
     const root = this.#shadow!, mode = this.#mode();
+    if (this.#stack) { this.#drawStack(mode); return; }
+    if (this.#kind === 'stack') this.#end();
+    this.#kind = 'source';
     if (this.hasAttribute('compare')) { this.#drawCompare(mode); return; }
     let drawn: { c: Compiled; s: CompiledScene; tl?: Timeline; steps: boolean };
     try { drawn = read(this.source, this.theme, mode, this.getAttribute('scene'), this.#motion, this.getAttribute('treatment')); } catch (e) {
@@ -161,6 +180,23 @@ export class IsometricDiagram extends Base {
     tell('isometric-ready');
   }
 
+  /** (0.40.0) a stack, painted, in the player: nothing plays; the player's fit, zoom, pan and expand */
+  #drawStack(mode: 'light' | 'dark') {
+    let played: Played;
+    try { played = stackPlayed(this.#stack!, this.theme, mode, this.getAttribute('opening'), this.getAttribute('open')); } catch (e) { this.#problem(e as Error); return; }
+    if (this.#kind !== 'stack' || this.hasAttribute('compare')) this.#end();
+    this.#kind = 'stack';
+    if (this.#player) { this.#player.set(played, undefined, mode); return; }
+    if (!this.#full?.open) { this.#frame = h('div', { class: 'iso-frame' }); this.#shadow!.replaceChildren(this.#frame); this.#enlarge = undefined; }
+    this.#still = false;
+    this.#frame!.classList.add('iso-boxed');
+    this.#name = this.getAttribute('label') ?? this.#stack!.marking ?? 'Stack';
+    this.#player = mountPlayer(this.#full?.open ? this.#full : this.#frame!, {
+      scene: played, mode, label: this.#name, zoom: this.getAttribute('zoom') !== 'off', controls: false, autoplay: false,
+    });
+    this.#corner();
+    this.dispatchEvent(new CustomEvent('isometric-ready'));
+  }
   /** a fault, in words in its place */
   #problem(e: Error) {
     this.#restore(true);
@@ -273,6 +309,17 @@ function dedent(t: string): string {
   const lines = t.replace(/^[ \t]*\r?\n/, '').replace(/\s+$/, '').split(/\r?\n/);
   const by = Math.min(...lines.filter(l => l.trim()).map(l => /^ */.exec(l)![0].length));
   return Number.isFinite(by) ? lines.map(l => l.slice(by)).join('\n') + '\n' : '';
+}
+const OPENINGS: StackMode[] = ['one', 'drawers', 'all'];
+/** a stack as the player shows it: renderStackSvg's picture, at its own view; nothing plays */
+function stackPlayed(m: StackModel, theme: string, mode: 'light' | 'dark', opening: string | null, open: string | null): Played {
+  const how = (opening ?? 'one') as StackMode;
+  if (!OPENINGS.includes(how)) throw new Error(`no opening "${opening}" (there is ${OPENINGS.join(', ')})`);
+  // (no style element and no style attributes: the element's page may take no inline style; its styles go on as CSSOM)
+  const { svg, style } = stackCssom(m, { theme, mode, opening: how, ...(open === null ? {} : { open: open === '' || open === 'open' ? true as const : open }) });
+  const vb = /viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg);
+  if (!vb) throw new Error('the stack has no view');
+  return { id: `stack:${m.id}`, rendered: { svg, viewBox: vb.slice(1).map(Number) } as unknown as Played['rendered'], paint: root => style(root) };
 }
 /** a text's scene, self-contained */
 function compiled(source: string, theme: string, mode: 'light' | 'dark', scene: string | null, treatment: string | null) {

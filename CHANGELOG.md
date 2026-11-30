@@ -2,6 +2,12 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.40.0 — a stack in `<isometric-diagram>`
+
+- `el.stack = model`, with the attributes `opening` and `open`, draws a stack in the element as `renderStackSvg` draws it,
+  opened as asked and fitted, with the reader's zoom, pan, double click to fit and Enlarge.
+- `stackCssom(model, options)`: the stack's picture and its styles as CSSOM, for a page whose CSP takes no inline style.
+
 ## 0.39.1 — an open stack shows every floor whole
 
 - Opened all at once (`all`, `drawers`), the floors spread apart by a station's height, and a floor's things stand forward of

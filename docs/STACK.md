@@ -85,7 +85,10 @@ It returns `{ svg, duration }`.
 urgent tone (`stackTone`), 24 px high by default, no words. Without a `title` it is `aria-hidden` (the host's row names it).
 
 `stackDocument(model)` gives the engine's own drawing (an isodiag/1 document) and its geometry, for a host that compiles it
-itself.
+itself. It is the drawing before the stack is painted: no floor names, badges or rings, and closed. To show a stack with a
+reader's zoom and pan, give the model to `<isometric-diagram>` (0.40.0): `el.stack = model`, with `opening` and `open`
+attributes (docs/MOTION.md). `stackCssom(model, options)` is what it uses: `renderStackSvg`'s picture with no style element
+and no style attributes, and `style(svgElement)` to put them and the pose on as CSSOM, for a page whose CSP takes no inline style.
 
 ## Live
 

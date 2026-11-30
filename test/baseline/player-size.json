@@ -1,6 +1,6 @@
 {
- "note": "isometric-diagram.js (scripts/build-iso.ts's playerIso), bytes; each is checked within 3% (test/dist-iso.test.ts). Recorded at 0.22.0, on review: what 0.21.0 built (compare in it). Re-record only on review, with the reason here",
- "at": "0.22.0",
- "min": 477755,
- "gzip": 132761
+ "note": "isometric-diagram.js (scripts/build-iso.ts's playerIso), bytes; each is checked within 3% (test/dist-iso.test.ts). Recorded at 0.22.0, on review: what 0.21.0 built (compare in it). Re-recorded at 0.40.0, on review by the group manager: the element draws an opened stack (el.stack), +4.0% bytes and +5.5% gzipped over 0.22.0's 477755 / 132761, the stack's drawing about 15.5 KB of it. Re-record only on review, with the reason here",
+ "at": "0.40.0",
+ "min": 496750,
+ "gzip": 140056
 }

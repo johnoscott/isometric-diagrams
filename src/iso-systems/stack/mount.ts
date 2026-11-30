@@ -172,3 +172,17 @@ export function mountStack(el: Element, model: StackModel, o: MountStackOptions)
 }
 
 export { pickInitialOpen };
+
+/** (0.40.0) The stack as renderStackSvg draws it, for a page whose CSP takes no inline style (the <isometric-diagram> element):
+ *  no style element and no style attributes in the text; `style(root)` puts its styles and its pose on the drawing as CSSOM. */
+export function stackCssom(m: StackModel, o: StackSvgOptions): { svg: string; style(root: Element): void } {
+  const mode = o.opening ?? 'one', geo = stackDocument(m, o).geo, pose = poseFor(m, geo, mode, o.open);
+  const svg = renderStackSvg(m, o).replace(/<style>[^<]*<\/style>/, '').replace(/ style="/g, ' data-iso-style="');
+  return {
+    svg,
+    style(root) {
+      for (const e of Array.from(root.querySelectorAll<SVGElement>('[data-iso-style]'))) e.style.cssText = e.getAttribute('data-iso-style')!;
+      applyPose(root, geo, mode, pose, undefined);
+    },
+  };
+}
