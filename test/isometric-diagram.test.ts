@@ -2,9 +2,9 @@
 // its attributes, its faults in words, the links, and what a page without its script shows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile } from '../src/iso-systems/compile.ts';
 import { stillsIn } from '../src/cli/stills.ts';
 import { drivePage, bundlePage, type Driver } from './adapters/page-driver.ts';
@@ -724,4 +724,75 @@ test('a stack in the element (0.40.1): each member its avatar, in light, in dark
   assert.deepEqual(await worn(), want, 'the reader\'s dark');
   const orbs = await d.ev<number>(`return document.querySelector('isometric-diagram').shadowRoot.querySelectorAll('.iso-play-stage svg .orb').length;`);
   assert.equal(orbs, Object.values(want).filter(Boolean).length, 'the orbs asked for, no other (the roof\'s member says none)');
+}));
+
+// ---------- 0.41.0: a host's own picture (a space, from space-render.js) ----------
+// el.picture = renderParts(text, state): the space's picture under the element's CSP (no inline style), its stylesheet
+// adopted and its style attributes as CSSOM, so it looks as the still does; fitted to the box both ways, zoomed and fitted
+// again, enlarged; a still with its own <style> (render) the same; a fault in words; the text again, and the last of stack
+// and picture set wins.
+// (the space's picture comes from the space editor's space-render.js, which the public engine doesn't carry: there, skipped;
+// the picture test after it is the element's own, with a picture of its own)
+const SPACE_RENDER = new URL('../dist-portable/space-render.js', import.meta.url);
+const spaceOpts = { ...opts, skip: opts.skip || (existsSync(SPACE_RENDER) ? false : "no space-render.js here (the space editor's, not the public engine's)") };
+test('a picture in the element (0.41.0): a space from renderParts, styled under the CSP, fitted both ways, zoomed, enlarged; render() the same', spaceOpts, async () => {
+  const S = await import(pathToFileURL(fileURLToPath(SPACE_RENDER)).href) as { render(t: string, s?: unknown, o?: object): string; renderParts(t: string, s?: unknown, o?: object): { svg: string; css: string } };
+  const text = read('test/fixtures/space-state/example-space.space.yaml'), state = JSON.parse(read('test/fixtures/space-state/attention.json'));
+  const parts = { light: S.renderParts(text, state, { theme: 'light' }), dark: S.renderParts(text, state, { theme: 'dark' }) }, raw = S.render(text, state, { theme: 'light' });
+  assert.doesNotMatch(parts.light.svg, /<style|\sstyle="/, 'renderParts: no style element, no style attribute');
+  assert.ok(parts.light.css.length > 1000, 'renderParts: its stylesheet');
+  const items = (raw.match(/data-item="/g) ?? []).length;
+  assert.ok(items > 10, `the still's things (${items})`);
+  await page(`<isometric-diagram id="wide"></isometric-diagram><isometric-diagram id="tall"></isometric-diagram><isometric-diagram id="raw"></isometric-diagram>`, async d => {
+    await d.ev(`const S = (id, w, h) => Object.assign(document.getElementById(id).style, { width: w, height: h }); S('wide', '900px', '260px'); S('tall', '320px', '700px'); S('raw', '600px', '');
+      const L = ${JSON.stringify(parts.light)}; document.getElementById('wide').picture = L; document.getElementById('tall').picture = { ...L, label: 'The space' }; document.getElementById('raw').picture = { svg: ${JSON.stringify(raw)} };`);
+    await d.until(`['wide', 'tall', 'raw'].every(id => document.getElementById(id).shadowRoot.querySelector('.iso-play-stage svg [data-item]'))`, 'the pictures drawn');
+    await d.ev('await tick(100);');
+    const look = (id: string) => d.ev<{ items: number; bg: string; font: string; styled: number; inline: number; label: string; out: string[]; h: number; w: number }>(`
+      const el = document.getElementById('${id}'), r = el.shadowRoot, s = r.querySelector('.iso-play-stage svg'), b = el.getBoundingClientRect(), q = s.getBoundingClientRect();
+      const out = [...s.querySelectorAll('[data-item]')].map(e => [e.getAttribute('data-item'), e.getBoundingClientRect()]).filter(([, x]) => x.width && (x.left < b.left - 1 || x.right > b.right + 1 || x.top < b.top - 1 || x.bottom > b.bottom + 1)).map(([k]) => k);
+      const styled = [...s.querySelectorAll('[data-iso-style]')];
+      return { items: s.querySelectorAll('[data-item]').length, bg: getComputedStyle(s).backgroundColor, font: getComputedStyle(s).fontFamily, styled: styled.length, inline: styled.filter(e => e.style.cssText).length, label: r.querySelector('.iso-play').getAttribute('aria-label'), out, h: q.height, w: q.width };`);
+    const wide = await look('wide'), tall = await look('tall'), rawOne = await look('raw');
+    for (const [id, x] of [['wide', wide], ['tall', tall], ['raw', rawOne]] as const) {
+      assert.equal(x.items, items, `${id}: every thing the still has`);
+      assert.notEqual(x.bg, 'rgba(0, 0, 0, 0)', `${id}: its stylesheet applies (the background)`);
+      assert.match(x.font, /system-ui/, `${id}: its stylesheet applies (the font)`);
+      assert.ok(x.styled > 10 && x.inline === x.styled, `${id}: its style attributes as CSSOM (${x.inline} of ${x.styled})`);
+    }
+    assert.equal(wide.label, /<svg\b[^>]*?\saria-label="([^"]*)"/.exec(raw)![1], 'the picture\'s own label');
+    assert.equal(tall.label, 'The space', 'a label given');
+    assert.deepEqual([wide.out, tall.out], [[], []], 'inside the box, both ways');
+    assert.ok(wide.h <= 260 && tall.w <= 320, `fitted to the box (${Math.round(wide.h)} high, ${Math.round(tall.w)} wide)`);
+    near(rawOne.w, 600, 1, 'no height of its own: its width');
+    // zoomed and fitted again; enlarged and back
+    await d.ev(OWN);
+    for (let i = 0; i < 3; i++) await wheel(d, await spot(d, 0.5, 0.5), -100, META);
+    assert.ok((await view(d)).closer, 'closer');
+    const p = await spot(d, 0.5, 0.5);
+    for (const n of [1, 2]) { await press(d, p, 'mousePressed', n); await press(d, p, 'mouseReleased', n); }
+    await d.ev('await tick(60);'); await fitted(d, 'a double click fits');
+    const big = await d.ev<{ open: boolean; items: number; bg: string }>(`${FULL} el.expand(); await tick(80); const s = r.querySelector('dialog .iso-play-stage svg'); return { open: el.expanded, items: s.querySelectorAll('[data-item]').length, bg: getComputedStyle(s).backgroundColor };`);
+    assert.deepEqual(big, { open: true, items, bg: wide.bg }, 'enlarged, styled');
+    await d.ev(`${FULL} el.collapse(); await tick(60);`);
+    assert.deepEqual((await look('wide')).out, [], 'back, inside the box');
+    // its dark: another picture, its own colours
+    await d.ev(`document.getElementById('wide').picture = ${JSON.stringify(parts.dark)}; await tick(100);`);
+    const dark = await look('wide');
+    assert.notEqual(dark.bg, wide.bg, 'the dark picture: its own background'); assert.equal(dark.items, items);
+  })();
+});
+
+test('a picture in the element (0.41.0): a fault in words; the last of stack and picture wins; unset, the text again', opts, page(`<isometric-diagram mode="light"><script type="text/yaml">\n${BUILD}</script></isometric-diagram>`, async d => {
+  const E = `const el = document.querySelector('isometric-diagram'), r = el.shadowRoot, s = () => r.querySelector('.iso-play-stage svg');`;
+  const fault = await d.ev<string>(`${E} el.picture = { svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>' }; await tick(80); return r.querySelector('.iso-play-problem')?.textContent ?? '';`);
+  assert.match(fault, /no viewBox/);
+  const pic = await d.ev<boolean>(`${E} el.picture = { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>.k{fill:rgb(1, 2, 3)}</style><rect class="k" data-item="k" width="10" height="10"/></svg>' }; await tick(80); return getComputedStyle(s().querySelector('.k')).fill === 'rgb(1, 2, 3)';`);
+  assert.equal(pic, true, 'its own <style>, adopted');
+  const stack = await d.ev<boolean>(`${E} el.stack = ${JSON.stringify(FOUR_FLOORS)}; await tick(80); return !!s().querySelector('[data-lettering]') && el.picture === undefined;`);
+  assert.equal(stack, true, 'a stack set after: the stack, and no picture');
+  const again = await d.ev<boolean>(`${E} el.picture = { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect data-item="k" width="10" height="10"/></svg>' }; await tick(80); return !s().querySelector('[data-lettering]') && !!s().querySelector('[data-item="k"]') && el.stack === undefined;`);
+  assert.equal(again, true, 'a picture set after: the picture, and no stack');
+  const back = await d.ev<{ items: number; sheets: number }>(`${E} el.picture = undefined; await tick(80); return { items: s().querySelectorAll('[data-item]').length, sheets: r.adoptedStyleSheets.length };`);
+  assert.ok(back.items > 10, 'the text drawn again'); assert.equal(back.sheets, 1, 'the picture\'s stylesheet gone');
 }));

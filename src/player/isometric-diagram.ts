@@ -24,6 +24,7 @@ import { mountPlayer, playersMoved, PLAY_CSS, type Player } from '../iso-viewer/
 import type { Transport } from '../iso-viewer/transport.ts';
 import type { Played } from '../iso-viewer/play.ts';
 import { stackCssom } from '../iso-systems/stack/mount.ts';
+import { splitStyles } from '../iso-viewer/picture.ts';
 import type { StackModel } from '../iso-systems/stack/model.ts';
 import type { StackMode } from '../iso-systems/stack/pose.ts';
 import THEME from '../../themes/default.yaml';
@@ -52,8 +53,11 @@ export class IsometricDiagram extends Base {
   static readonly observedAttributes = ['ambient', 'autoplay', 'compare', 'controls', 'expand', 'label', 'loop', 'mode', 'open', 'opening', 'rate', 'reduced-motion', 'scene', 'treatment', 'zoom'];
   #source: string | undefined;
   #stack: StackModel | undefined;
-  /** what the player shows: a drawing's text, or a stack */
-  #kind: 'source' | 'stack' | undefined;
+  #picture: Picture | undefined;
+  /** the picture's own stylesheet, adopted beside the player's */
+  #own: CSSStyleSheet | undefined;
+  /** what the player shows: a drawing's text, a stack, or a host's picture */
+  #kind: 'source' | 'stack' | 'picture' | undefined;
   #theme: string | undefined;
   #motion: MotionDoc | undefined;
   #player: Player | undefined;
@@ -98,7 +102,12 @@ export class IsometricDiagram extends Base {
    *  attributes ask for: `opening` one, drawers or all (default one), `open` (no value: the whole opening; a floor's id: that
    *  floor, in one). Set, it is drawn instead of the text; undefined, the text again */
   get stack(): StackModel | undefined { return this.#stack; }
-  set stack(v: StackModel | undefined) { this.#stack = v; this.#later(); }
+  set stack(v: StackModel | undefined) { this.#stack = v; if (v) this.#picture = undefined; this.#later(); }
+  /** (0.41.0) a host's own SVG picture and its CSS (a space's: renderParts from space-render.js), shown with the element's fit,
+   *  zoom, pan and Enlarge. Its style elements and style attributes are taken out and put on as CSSOM, so a page that takes no
+   *  inline style shows it. Set, it is shown instead of a stack or the text (the last set of stack and picture wins) */
+  get picture(): Picture | undefined { return this.#picture; }
+  set picture(v: Picture | undefined) { this.#picture = v; if (v) this.#stack = undefined; this.#later(); }
   /** the theme's text (default: the engine's) */
   get theme(): string { return this.#theme ?? THEME; }
   set theme(v: string | undefined) { this.#theme = v; this.#later(); }
@@ -148,7 +157,9 @@ export class IsometricDiagram extends Base {
   #draw() {
     const root = this.#shadow!, mode = this.#mode();
     if (this.#stack) { this.#drawStack(mode); return; }
-    if (this.#kind === 'stack') this.#end();
+    if (this.#picture) { this.#drawPicture(); return; }
+    if (this.#kind === 'stack' || this.#kind === 'picture') this.#end();
+    this.#adopt('');
     this.#kind = 'source';
     if (this.hasAttribute('compare')) { this.#drawCompare(mode); return; }
     let drawn: { c: Compiled; s: CompiledScene; tl?: Timeline; steps: boolean };
@@ -186,6 +197,7 @@ export class IsometricDiagram extends Base {
     try { played = stackPlayed(this.#stack!, this.theme, mode, this.getAttribute('opening'), this.getAttribute('open')); } catch (e) { this.#problem(e as Error); return; }
     if (this.#kind !== 'stack' || this.hasAttribute('compare')) this.#end();
     this.#kind = 'stack';
+    this.#adopt('');
     if (this.#player) { this.#player.set(played, undefined, mode); return; }
     if (!this.#full?.open) { this.#frame = h('div', { class: 'iso-frame' }); this.#shadow!.replaceChildren(this.#frame); this.#enlarge = undefined; }
     this.#still = false;
@@ -197,6 +209,37 @@ export class IsometricDiagram extends Base {
     this.#corner();
     this.dispatchEvent(new CustomEvent('isometric-ready'));
   }
+  /** (0.41.0) a host's picture: nothing plays, no controls; its CSS adopted, its style attributes as CSSOM */
+  #drawPicture() {
+    const p = this.#picture!;
+    let played: Played;
+    try {
+      if (typeof p.svg !== 'string') throw new Error('a picture is { svg, css? }: its SVG as text');
+      const split = splitStyles(p.svg, p.css ?? ''), vb = /<svg\b[^>]*?\sviewBox="\s*([-\d.eE]+)[\s,]+([-\d.eE]+)[\s,]+([\d.eE]+)[\s,]+([\d.eE]+)\s*"/.exec(split.svg);
+      if (!vb) throw new Error('the picture has no viewBox: its <svg> needs one');
+      this.#adopt(split.css);
+      played = { id: `picture:${vb.slice(1).join(' ')}`, rendered: { svg: split.svg, viewBox: vb.slice(1).map(Number) } as unknown as Played['rendered'], paint: root => split.style(root) };
+    } catch (e) { this.#problem(e as Error); return; }
+    if (this.#kind !== 'picture' || this.hasAttribute('compare')) this.#end();
+    this.#kind = 'picture';
+    const mode = this.#mode();
+    if (this.#player) { this.#player.set(played, undefined, mode); return; }
+    if (!this.#full?.open) { this.#frame = h('div', { class: 'iso-frame iso-boxed' }); this.#shadow!.replaceChildren(this.#frame); this.#enlarge = undefined; }
+    this.#still = false;
+    this.#name = this.getAttribute('label') ?? p.label ?? /<svg\b[^>]*?\saria-label="([^"]*)"/.exec(p.svg)?.[1] ?? 'Picture';
+    this.#player = mountPlayer(this.#full?.open ? this.#full : this.#frame!, {
+      scene: played, mode, label: this.#name, zoom: this.getAttribute('zoom') !== 'off', controls: false, autoplay: false,
+    });
+    this.#corner();
+    this.dispatchEvent(new CustomEvent('isometric-ready'));
+  }
+  /** the picture's CSS, adopted beside the player's (none: the player's alone) */
+  #adopt(css: string) {
+    if (!this.#shadow) return;
+    if (css) { this.#own ??= new CSSStyleSheet(); this.#own.replaceSync(css); }
+    this.#shadow.adoptedStyleSheets = css ? [sheet!, this.#own!] : [sheet!];
+  }
+
   /** a fault, in words in its place */
   #problem(e: Error) {
     this.#restore(true);
@@ -310,6 +353,8 @@ function dedent(t: string): string {
   const by = Math.min(...lines.filter(l => l.trim()).map(l => /^ */.exec(l)![0].length));
   return Number.isFinite(by) ? lines.map(l => l.slice(by)).join('\n') + '\n' : '';
 }
+/** (0.41.0) a host's own picture: its SVG (with a viewBox) and its CSS; what a screen reader calls it */
+export interface Picture { svg: string; css?: string; label?: string }
 const OPENINGS: StackMode[] = ['one', 'drawers', 'all'];
 /** a stack as the player shows it: renderStackSvg's picture, at its own view; nothing plays */
 function stackPlayed(m: StackModel, theme: string, mode: 'light' | 'dark', opening: string | null, open: string | null): Played {

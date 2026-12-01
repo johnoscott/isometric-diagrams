@@ -2,6 +2,12 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.41.0 — a host's picture in `<isometric-diagram>`; names readable in both themes
+
+- `el.picture = { svg, css? }` shows a host's own SVG with the element's fit, zoom, pan and Enlarge, under a CSP that takes
+  no inline style; space-render's `renderParts(text, state)` gives a space's picture in that form.
+- A stack's floor names and the roof's marking stand out by at least 4.5:1 on their slab, in light and in dark.
+
 ## 0.40.1 — each member wears the avatar it is given
 
 - A stack's members say what they wear (`avatar`): `orb`, or `session`, the session box. A member that says none wears the

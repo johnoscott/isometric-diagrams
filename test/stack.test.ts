@@ -316,3 +316,33 @@ test('each member wears its avatar: orb the orb, session and none the session bo
   const bad = structuredClone(m); (bad.floors[0].members![0] as { avatar: string }).avatar = 'cube';
   assert.equal(valid(bad), false); assert.match(checkStack(bad).map(p => p.path + ' ' + p.message).join('\n'), /members\/0\/avatar what it wears: orb or session/);
 });
+
+// (0.41.0) Every floor's name on its slab's face, and the roof's marking on the roof, stand out by at least 4.5:1 (WCAG 2), in
+// light and in dark, on each colour a floor can take (blue, the first floor's slab, a base's grey). Measured here from the
+// colours the drawing has, with the formula written out again (not the engine's). In dark, 0.40.0's marking was 1.5:1 (dark
+// grey on a near black roof), and in light a white name on a blue floor 3.2:1.
+test('names and the roof\'s marking: at least 4.5:1 on their slab, in light and in dark (0.41.0)', () => {
+  const lum = (hex: string) => { const n = parseInt(/^#([0-9a-f]{6})$/i.exec(hex)![1], 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255).map(x => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0); };
+  const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const base = structuredClone(FOUR); base.floors[0].kind = 'base';
+  const roles = new Set<string>();
+  for (const [name, model] of [['four floors', FOUR], ['a base', base], ['the example', MODEL]] as const) for (const mode of ['light', 'dark'] as const) for (const opening of ['one', 'all'] as const) {
+    const svg = renderStackSvg(model, { theme: THEME, mode, opening, ...(opening === 'all' ? { open: true } : {}) });
+    const face = (id: string, cls: string) => new RegExp(`data-id="${id}"[^>]*>(?:(?!</g>).)*?class="${cls}" fill="(#[0-9a-f]{6})"`, 'i').exec(svg)?.[1];
+    const names = [...svg.matchAll(/data-lettering="([^"]+)"><text[^>]*fill="(#[0-9a-f]{6})"/gi)];
+    assert.equal(names.length, model.floors.length, `${name}, ${mode}: every floor's name`);
+    for (const [, id, ink] of names) {
+      const bg = face(id, 'lft');
+      assert.ok(bg, `${name}, ${mode}: ${id}'s slab`);
+      roles.add(`${mode} ${bg}`);
+      const r = ratio(ink, bg!);
+      assert.ok(r >= 4.5, `${name}, ${mode}, ${opening}: ${id}'s name ${ink} on ${bg}: ${r.toFixed(2)}:1`);
+    }
+    const mark = /st-marking"><text[^>]*fill="(#[0-9a-f]{6})"/.exec(svg)?.[1], roof = face(`${model.id}-roof`, 'top');
+    assert.ok(mark && roof, `${name}, ${mode}: the marking and the roof`);
+    assert.doesNotMatch(/st-marking"><text[^>]*>/.exec(svg)![0], /opacity/, 'the marking is solid: its contrast is its colour\'s');
+    const r = ratio(mark!, roof!);
+    assert.ok(r >= 4.5, `${name}, ${mode}, ${opening}: the marking ${mark} on ${roof}: ${r.toFixed(2)}:1`);
+  }
+  assert.ok(roles.size >= 6, `three colours of floor in each mode (${[...roles].join(', ')})`);
+});

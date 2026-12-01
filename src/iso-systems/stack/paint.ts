@@ -57,10 +57,10 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
   const b0 = svg.indexOf('<g class="g-blocks">') + '<g class="g-blocks">'.length, b1 = svg.indexOf('<g class="g-air">') - 4;
   const groups = groupsOf(svg.slice(b0, b1));
   const bucket = new Map<number, string[]>();
-  const slab: Record<number, { lft: string; rgt: string; ink: string }> = {};
+  const slab: Record<number, { lft: string; rgt: string; top?: string; ink: string }> = {};
   for (const g of groups) {
     const k = floorOf(g.id);
-    if (floors.includes(g.id)) { const l = /class="lft" fill="([^"]+)" stroke="([^"]+)"/.exec(g.text), r = /class="rgt" fill="([^"]+)"/.exec(g.text); if (l && r) slab[k] = { lft: l[1], rgt: r[1], ink: l[2] }; }
+    if (floors.includes(g.id)) { const l = /class="lft" fill="([^"]+)" stroke="([^"]+)"/.exec(g.text), r = /class="rgt" fill="([^"]+)"/.exec(g.text), t = /class="top" fill="([^"]+)"/.exec(g.text); if (l && r) slab[k] = { lft: l[1], rgt: r[1], ...(t ? { top: t[1] } : {}), ink: l[2] }; }
     const cls = k >= 0 ? ` class="st-f${k}"` : '';
     let text = g.text.replace(/^<g data-item=/, `<g${cls} data-item=`);
     // a ring under each member's avatar, just after its plinth (it lies on the plinth's top)
@@ -75,7 +75,7 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
   }
   function lettering(k: number): string {
     if (k === ROOF) return '';
-    const f = m.floors[k], s = slab[k], ink = s && lightness(s.lft) > 0.6 ? '#2a2c33' : '#ffffff';
+    const f = m.floors[k], s = slab[k], ink = s ? inkOn(s.lft, LETTER_INKS) : '#ffffff';
     const [tx, ty] = iso(0.45, D, Z[k] + 0.27);
     const size = Math.min(T * S * 0.72, ((W - 1.2) * S) / Math.max(1, f.label.length * 0.66));
     return `<g class="st-f${k}" data-lettering="${esc(floors[k])}"><text transform="matrix(${C.toFixed(4)} 0.5 0 1 ${tx.toFixed(1)} ${ty.toFixed(1)})" font-size="${size.toFixed(1)}px" font-weight="800" letter-spacing="1" fill="${ink}" font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif">${esc(f.label)}</text>${f.problems ? badge(k, f.problems) : ''}</g>`;
@@ -101,7 +101,7 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
   function marking(): string {
     const [x0, y0, x1, y1] = geo.band, len = Math.max(1, m.marking.length), size = Math.min((y1 - y0) * 0.8, (x1 - x0) / (len * 0.66));
     const [tx, ty] = iso(x0, y1 - (y1 - y0 - size) / 2, Z[ROOF] + T);
-    return `<g class="st-f${ROOF} st-marking"><text transform="matrix(${C.toFixed(4)} 0.5 ${(-C).toFixed(4)} 0.5 ${tx.toFixed(1)} ${ty.toFixed(1)})" font-size="${(size * S).toFixed(1)}px" font-weight="800" letter-spacing="2" fill="#4a4740" fill-opacity=".82" font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif">${esc(m.marking)}</text></g>`;
+    return `<g class="st-f${ROOF} st-marking"><text transform="matrix(${C.toFixed(4)} 0.5 ${(-C).toFixed(4)} 0.5 ${tx.toFixed(1)} ${ty.toFixed(1)})" font-size="${(size * S).toFixed(1)}px" font-weight="800" letter-spacing="2" fill="${slab[ROOF]?.top ? inkOn(slab[ROOF].top!, MARKING_INKS) : MARKING_INKS[0]}" font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif">${esc(m.marking)}</text></g>`;
   }
   const roofList = bucket.get(ROOF) ?? [];
   roofList.splice(2, 0, marking());   // after the roof's plate and its (empty) lettering
@@ -139,11 +139,29 @@ function glyph(g: string, x: number, y: number): string {
     default: return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5" fill="#fff"/>`;
   }
 }
-/** a colour's lightness as the eye sees it, 0 to 1 (hex or hsl as the engine writes them) */
-function lightness(c: string): number {
-  const h = /^#([0-9a-f]{6})$/i.exec(c);
-  // perceived (Rec. 709 luma), so a mid blue takes white letters and a beige dark ones
-  if (h) { const n = parseInt(h[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; }
-  const l = /hsl\([^,]+,[^,]+,\s*([\d.]+)%\)/.exec(c);
-  return l ? Number(l[1]) / 100 : 0.5;
+/** (0.41.0) an sRGB colour (#rrggbb, rgb(), hsl()) as [r, g, b] from 0 to 1; undefined for anything else */
+export function rgbOf(c: string): [number, number, number] | undefined {
+  const h = /^#([0-9a-f]{6})$/i.exec(c.trim());
+  if (h) { const n = parseInt(h[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+  const r = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(c.trim());
+  if (r) return [Number(r[1]) / 255, Number(r[2]) / 255, Number(r[3]) / 255];
+  const l = /^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/i.exec(c.trim());
+  if (!l) return undefined;
+  const H = Number(l[1]) / 360, S = Number(l[2]) / 100, L = Number(l[3]) / 100, q = L < 0.5 ? L * (1 + S) : L + S - L * S, p = 2 * L - q;
+  const f = (t: number) => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+  return [f(H + 1 / 3), f(H), f(H - 1 / 3)];
+}
+/** (0.41.0) WCAG 2 contrast of two colours (1 to 21); 1 when either can't be read */
+export function contrastOf(a: string, b: string): number {
+  const lum = (c: string) => { const v = rgbOf(c); return v ? v.map(x => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0) : undefined; };
+  const x = lum(a), y = lum(b);
+  return x === undefined || y === undefined ? 1 : (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+/** a floor's name on its slab's face: near black or white, whichever stands out more (at least 4.5:1 on any face) */
+const LETTER_INKS = ['#16171b', '#ffffff'];
+/** the roof's marking: a painted look, dark on a light roof and light on a dark one; whichever stands out more */
+const MARKING_INKS = ['#4a4740', '#e6e1d6'];
+/** of the inks, the one with the most contrast on `bg` */
+function inkOn(bg: string, inks: string[]): string {
+  return inks.reduce((best, c) => (contrastOf(c, bg) > contrastOf(best, bg) ? c : best));
 }

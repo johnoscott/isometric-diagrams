@@ -192,7 +192,7 @@ a drawing with neither is drawn, and its file's own `ants:` march (0.19.0; befor
 | `links` | It follows the page's `#step=3`, `#t=0.5` (how far into the step) and `#still` (one picture, no controls). |
 | `opening`, `open` | (0.40.0) For a stack (`el.stack`): `one`, `drawers` or `all` (default `one`); `open` with no value opens the whole opening, `open="<floor id>"` that floor (in `one`); without it, closed. |
 
-Its properties are `source`, `theme`, `motion` (a document as data), `stack`, `transport` and `expanded`; its methods, `expand()` (whether it is, after) and `collapse()`. Its events are `expand`, `collapse`, `beat` (`detail.beat`, `detail.how`),
+Its properties are `source`, `theme`, `motion` (a document as data), `stack`, `picture`, `transport` and `expanded`; its methods, `expand()` (whether it is, after) and `collapse()`. Its events are `expand`, `collapse`, `beat` (`detail.beat`, `detail.how`),
 `play`, `pause`, `end`, `loop`, `isometric-ready` and `isometric-error` (a fault is also said in its place, in words). Arrow keys step; on
 the player itself, Space plays and pauses. With `mountPlayer`, zoom is yours to ask for: `zoom: true`.
 
@@ -213,6 +213,13 @@ in words in its place; `el.stack = undefined` draws the element's text again.
   document.querySelector('isometric-diagram').stack = model;
 </script>
 ```
+
+**A picture** (0.41.0): `el.picture = { svg, css?, label? }` shows a host's own SVG (it must have a `viewBox`) with the
+element's fit (both ways in a box with a height of its own), zoom, pan, double click to fit and Enlarge. Nothing plays and
+there are no controls. Its `<style>` elements and `css` become one stylesheet the element adopts, and its `style`
+attributes are put on as CSSOM, so it too runs under `script-src 'self'` alone. A space's picture comes from space-render's
+`renderParts(text, state)` (docs/editor/INTEGRATION.md); the element knows nothing of what a picture is of. The last of
+`stack` and `picture` set is shown; both unset, the element's text. A picture with no `viewBox` is said in words.
 
 **Your own marks** (0.18.0): icons and screen faces a drawing names (`deco: [{ icon: ours }]`, `face: ours`). The engine has nobody's. Register them with the element's own script: each
 of the package's bundles keeps its own, so `registerMarks` from another doesn't reach it. Elements already on the page are drawn again, where they were in their motion.

@@ -48,3 +48,5 @@ export { dualView, storedMode, viewToggle, DUAL_VIEW_CSS } from './dual-view.ts'
 export type { ViewMode, DualViewOptions, DualView } from './dual-view.ts';
 export { morphSvgs, markConnectors, buildLayer, ease, clamp } from './morph.ts';
 export type { SvgMorph, MorphLayer } from './morph.ts';
+// (0.41.0) a host's picture made ready for a page whose CSP takes no inline style (<isometric-diagram>'s el.picture)
+export { splitStyles } from './picture.ts';
