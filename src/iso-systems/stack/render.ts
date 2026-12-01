@@ -6,7 +6,7 @@ import { compile } from '../compile.ts';
 import type { ThemeMode } from '../../iso-objects/resolve.ts';
 import { checkStack, stackTone, type StackModel } from './model.ts';
 import { stackDrawing, type StackGeometry } from './layout.ts';
-import { paintStack, TONE_COLOURS } from './paint.ts';
+import { paintStack, agentsAfter, TONE_COLOURS } from './paint.ts';
 import { closedPose, openPose, poseValues, type Pose, type StackMode } from './pose.ts';
 
 export interface StackSvgOptions {
@@ -38,7 +38,7 @@ export function stackDocument(m: StackModel, o: Pick<StackSvgOptions, 'storey'> 
 /** The whole stack as one SVG. Throws StackModelError for a model with faults. */
 export function renderStackSvg(m: StackModel, o: StackSvgOptions): string {
   const { svg, geo, mode } = drawn(m, o);
-  return paintStack(svg, m, geo, { walls: o.walls !== false, mode, pose: poseFor(m, geo, mode, o.open) });
+  return paintStack(svg, m, geo, { walls: o.walls !== false, mode, pose: poseFor(m, geo, mode, o.open), theme: o.mode ?? 'light' });
 }
 /** the engine's drawing of the model, before it is painted */
 function drawn(m: StackModel, o: Pick<StackSvgOptions, 'theme' | 'storey' | 'mode' | 'opening'>): { svg: string; geo: StackGeometry; mode: StackMode } {
@@ -71,10 +71,18 @@ export interface StackAnimationOptions extends Omit<StackSvgOptions, 'open'> {
 export function renderStackAnimatedSvg(m: StackModel, o: StackAnimationOptions): { svg: string; duration: number } {
   const { svg, geo, mode } = drawn(m, o);
   const { T, at, rest } = openingTimeline(m, geo, mode, o);
-  const rules = keyframeRules(T, t => Object.fromEntries(Object.entries(poseValues(geo, at(t), mode)).map(([c, v]) => [`.${c}`, v])), o.loop !== false);
+  // (0.42.0) agents: painted in the closed order, each that comes in front of a higher floor during the opening painted again
+  // after the highest it reaches; the keyframes show one copy or the other as its floor moves (an export can't reorder)
+  const ids = Object.keys(geo.avatars), STEP = 80, closed = closedPose(geo);
+  const reach: Record<string, number> = {};
+  if (geo.agents) for (let t = 0; t <= T; t += STEP) for (const [id, j] of Object.entries(agentsAfter(geo, at(t)))) if (j !== geo.avatars[id].floor) reach[id] = Math.max(reach[id] ?? 0, j);
+  const front = (t: number, id: string) => agentsAfter(geo, at(t))[id] >= reach[id];
+  const agentKeys = (t: number) => Object.fromEntries(Object.keys(reach).flatMap(id => { const i = ids.indexOf(id), on = front(t, id); return [[`.st-ag${i}`, { opacity: on ? '0' : '1' }], [`.st-agl${i}`, { opacity: on ? '1' : '0' }]]; }));
+  const rules = keyframeRules(T, t => ({ ...Object.fromEntries(Object.entries(poseValues(geo, at(t), mode)).map(([c, v]) => [`.${c}`, v])), ...agentKeys(t) }), o.loop !== false);
   // the still underneath is `rest` (what reduced motion shows); the keyframes run over it
-  const painted = paintStack(svg, m, geo, { walls: o.walls !== false, mode, pose: rest });
-  return { svg: painted.replace('</style>', rules + '</style>'), duration: T };
+  const restAgents = Object.keys(reach).map(id => { const i = ids.indexOf(id), on = agentsAfter(geo, rest)[id] >= reach[id]; return `.st-ag${i}{opacity:${on ? 0 : 1}}.st-agl${i}{opacity:${on ? 1 : 0}}`; }).join('');
+  const painted = paintStack(svg, m, geo, { walls: o.walls !== false, mode, pose: rest, orderFor: closed, lateCopies: reach, theme: o.mode ?? 'light' });
+  return { svg: painted.replace('</style>', restAgents + rules + '</style>'), duration: T };
 }
 
 /** (0.38.0, from 0.37.0's export) an opening over time for one stack: its length, its pose at a time, and its pose at rest

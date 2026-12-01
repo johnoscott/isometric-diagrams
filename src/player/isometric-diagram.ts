@@ -23,7 +23,10 @@ import { COMPARE_CSS, mountCompare, type ComparePlayer } from '../iso-viewer/com
 import { mountPlayer, playersMoved, PLAY_CSS, type Player } from '../iso-viewer/play.ts';
 import type { Transport } from '../iso-viewer/transport.ts';
 import type { Played } from '../iso-viewer/play.ts';
-import { stackCssom } from '../iso-systems/stack/mount.ts';
+import { stackPicture, paintShown, shapeKey, repose, patchStatuses, turnAgent, type StackShown } from './stack-live.ts';
+import { AGENT_MOTION_CSS } from '../iso-systems/stack/agent.ts';
+import { applyStatuses, lookOf, modelIdOf, type ItemStatus, type StackObject } from '../iso-systems/stack/objects.ts';
+import { membersOf } from '../iso-systems/stack/paint.ts';
 import { splitStyles } from '../iso-viewer/picture.ts';
 import type { StackModel } from '../iso-systems/stack/model.ts';
 import type { StackMode } from '../iso-systems/stack/pose.ts';
@@ -53,6 +56,11 @@ export class IsometricDiagram extends Base {
   static readonly observedAttributes = ['ambient', 'autoplay', 'compare', 'controls', 'expand', 'label', 'loop', 'mode', 'open', 'opening', 'rate', 'reduced-motion', 'scene', 'treatment', 'zoom'];
   #source: string | undefined;
   #stack: StackModel | undefined;
+  /** (0.42.0) what the stack shows now (drawn, then changed in place), its objects, the statuses set so far, the turns */
+  #shown: StackShown | undefined;
+  #objects: StackObject[] | undefined;
+  readonly #statuses = new Map<string, ItemStatus>();
+  #agentsHeard = false;
   #picture: Picture | undefined;
   /** the picture's own stylesheet, adopted beside the player's */
   #own: CSSStyleSheet | undefined;
@@ -102,7 +110,32 @@ export class IsometricDiagram extends Base {
    *  attributes ask for: `opening` one, drawers or all (default one), `open` (no value: the whole opening; a floor's id: that
    *  floor, in one). Set, it is drawn instead of the text; undefined, the text again */
   get stack(): StackModel | undefined { return this.#stack; }
-  set stack(v: StackModel | undefined) { this.#stack = v; if (v) this.#picture = undefined; this.#later(); }
+  set stack(v: StackModel | undefined) { this.#stack = v; this.#statuses.clear(); if (v) this.#picture = undefined; this.#later(); }
+  /** (0.42.0) the objects on the stack (stackFromSpaces gives them): el.set() then names objects by their ids (`engine/kit`)
+   *  and counts each floor's problems. Without them el.set() names the model's own ids (`engine--kit` or `engine/kit`) */
+  get objects(): StackObject[] | undefined { return this.#objects; }
+  set objects(v: StackObject[] | undefined) { this.#objects = v; }
+  /** (0.42.0) Statuses, live: { id: status } where a status is a workspace state's item (state, activity, drift; and an agent's
+   *  screen and chat light), partial (what it doesn't say stays), or a state word of the model's own. What changes is swapped
+   *  in place, crossfading (at once under reduced motion); nothing else moves. */
+  set(statuses: Record<string, ItemStatus | string>): void {
+    if (!this.#stack) throw new Error('set(): there is no stack (el.stack) to set statuses on');
+    const m = structuredClone(this.#stack) as StackModel, members = membersOf(m);
+    const things = new Map<string, { state?: string; screen?: unknown; link?: unknown }>([...members, ...[...m.floors.flatMap(f => f.resources ?? []), ...(m.roof?.resources ?? [])].map(r => [r.id, r] as const), ...m.floors.map(f => [f.id, f] as const)]);
+    const words: Record<string, ItemStatus> = {};
+    for (const [id, v] of Object.entries(statuses)) {
+      const ob = this.#objects?.find(o => o.id === id || o.modelId === id), mid = ob?.modelId ?? modelIdOf(id), x = things.get(mid);
+      if (!x) throw new Error(`set(): nothing on the stack is "${id}"`);
+      if (typeof v === 'string') { if (!Object.hasOwn(m.states, v)) throw new Error(`set(): the model's states have no "${v}"`); x.state = v; continue; }
+      const was = this.#statuses.get(mid) ?? {}, now: ItemStatus = { ...was, ...v };
+      if (v.drift === null) delete now.drift;
+      this.#statuses.set(mid, now);
+      if (ob) words[ob.id] = now;
+      else { if (v.state !== undefined || v.activity !== undefined || v.drift !== undefined) x.state = lookOf(now); if (now.screen && members.has(mid)) x.screen = now.screen; if (now.link && members.has(mid)) x.link = now.link; }
+    }
+    this.#stack = Object.keys(words).length && this.#objects ? applyStatuses(m, this.#objects, words) : m;
+    this.#later();
+  }
   /** (0.41.0) a host's own SVG picture and its CSS (a space's: renderParts from space-render.js), shown with the element's fit,
    *  zoom, pan and Enlarge. Its style elements and style attributes are taken out and put on as CSSOM, so a page that takes no
    *  inline style shows it. Set, it is shown instead of a stack or the text (the last set of stack and picture wins) */
@@ -120,8 +153,9 @@ export class IsometricDiagram extends Base {
   connectedCallback() {
     IsometricDiagram.#live.add(this);
     this.#shadow ??= this.attachShadow({ mode: 'open' });
-    sheet ??= (() => { const s = new CSSStyleSheet(); s.replaceSync(PLAY_CSS + COMPARE_CSS + HOST_CSS); return s; })();
+    sheet ??= (() => { const s = new CSSStyleSheet(); s.replaceSync(PLAY_CSS + COMPARE_CSS + HOST_CSS + AGENT_MOTION_CSS); return s; })();
     this.#shadow.adoptedStyleSheets = [sheet];
+    if (!this.#agentsHeard) { this.#agentsHeard = true; this.#hearAgents(this.#shadow); }
     this.#media = matchMedia('(prefers-color-scheme: dark)');
     this.#media.addEventListener('change', this.#later);
     // (while the page is still being read, what is in the element may not all be there yet)
@@ -193,8 +227,19 @@ export class IsometricDiagram extends Base {
 
   /** (0.40.0) a stack, painted, in the player: nothing plays; the player's fit, zoom, pan and expand */
   #drawStack(mode: 'light' | 'dark') {
+    // (0.42.0) the same stack, the same opening, mode and theme, its shape unchanged: changed in place (a new open moves the
+    // floors there; new statuses swap what they change); anything else is drawn anew
+    const s = this.#shown, root = this.#shadow?.querySelector('.iso-play-stage svg');
+    if (this.#player && this.#kind === 'stack' && s && root && s.mode === mode && s.theme === this.theme && s.opening === (this.getAttribute('opening') ?? 'one') && shapeKey(s.model) === shapeKey(this.#stack!)) {
+      try {
+        const open = openOf(this.getAttribute('open'));
+        if (s.model !== this.#stack) patchStatuses(root, s, this.#stack!);
+        if (s.open !== open) repose(root, s, open);
+        return;
+      } catch (e) { this.#problem(e as Error); return; }
+    }
     let played: Played;
-    try { played = stackPlayed(this.#stack!, this.theme, mode, this.getAttribute('opening'), this.getAttribute('open')); } catch (e) { this.#problem(e as Error); return; }
+    try { played = this.#stackPlayed(mode); } catch (e) { this.#problem(e as Error); return; }
     if (this.#kind !== 'stack' || this.hasAttribute('compare')) this.#end();
     this.#kind = 'stack';
     this.#adopt('');
@@ -208,6 +253,31 @@ export class IsometricDiagram extends Base {
     });
     this.#corner();
     this.dispatchEvent(new CustomEvent('isometric-ready'));
+  }
+  /** a stack as the player shows it: renderStackSvg's picture, at its own view; nothing plays. (No style element and no style
+   *  attributes: the element's page may take no inline style; its styles go on as CSSOM.) Its paint puts on the pose shown now */
+  #stackPlayed(mode: 'light' | 'dark'): Played {
+    const m = this.#stack!, opening = this.getAttribute('opening'), how = (opening ?? 'one') as StackMode;
+    if (!OPENINGS.includes(how)) throw new Error(`no opening "${opening}" (there is ${OPENINGS.join(', ')})`);
+    const { svg, shown } = stackPicture(m, this.theme, mode, how, openOf(this.getAttribute('open')));
+    const vb = /viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg);
+    if (!vb) throw new Error('the stack has no view');
+    this.#shown = shown;
+    return { id: `stack:${m.id}`, rendered: { svg, viewBox: vb.slice(1).map(Number) } as unknown as Played['rendered'], paint: root => { if (this.#shown) paintShown(root, this.#shown); } };
+  }
+  /** (0.42.0) an agent turns toward the viewer while pointed at or focused, and back half a second after */
+  #hearAgents(root: ShadowRoot) {
+    const back = new Map<string, ReturnType<typeof setTimeout>>();
+    let over: string | undefined;
+    const idOf = (e: Event) => ((e.composedPath()[0] as Element).closest?.('.st-agent[data-agent]')?.getAttribute('data-agent')) ?? undefined;
+    const svg = () => root.querySelector('.iso-play-stage svg');
+    const turn = (id: string, toward: boolean) => { const r = svg(); if (r && this.#shown && this.#kind === 'stack') turnAgent(r, this.#shown, id, toward); };
+    const enter = (id: string) => { clearTimeout(back.get(id)); turn(id, true); };
+    const leave = (id: string) => { clearTimeout(back.get(id)); back.set(id, setTimeout(() => turn(id, false), 500)); };
+    root.addEventListener('pointerover', e => { const id = idOf(e); if (id === over) return; if (over) leave(over); over = id; if (id) enter(id); });
+    this.addEventListener('pointerleave', () => { if (over) leave(over); over = undefined; });
+    root.addEventListener('focusin', e => { const id = idOf(e); if (id) enter(id); });
+    root.addEventListener('focusout', e => { const id = idOf(e); if (id) leave(id); });
   }
   /** (0.41.0) a host's picture: nothing plays, no controls; its CSS adopted, its style attributes as CSSOM */
   #drawPicture() {
@@ -356,16 +426,8 @@ function dedent(t: string): string {
 /** (0.41.0) a host's own picture: its SVG (with a viewBox) and its CSS; what a screen reader calls it */
 export interface Picture { svg: string; css?: string; label?: string }
 const OPENINGS: StackMode[] = ['one', 'drawers', 'all'];
-/** a stack as the player shows it: renderStackSvg's picture, at its own view; nothing plays */
-function stackPlayed(m: StackModel, theme: string, mode: 'light' | 'dark', opening: string | null, open: string | null): Played {
-  const how = (opening ?? 'one') as StackMode;
-  if (!OPENINGS.includes(how)) throw new Error(`no opening "${opening}" (there is ${OPENINGS.join(', ')})`);
-  // (no style element and no style attributes: the element's page may take no inline style; its styles go on as CSSOM)
-  const { svg, style } = stackCssom(m, { theme, mode, opening: how, ...(open === null ? {} : { open: open === '' || open === 'open' ? true as const : open }) });
-  const vb = /viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg);
-  if (!vb) throw new Error('the stack has no view');
-  return { id: `stack:${m.id}`, rendered: { svg, viewBox: vb.slice(1).map(Number) } as unknown as Played['rendered'], paint: root => style(root) };
-}
+/** the `open` attribute as a stack takes it: none, the whole opening (no value), or a floor's id */
+const openOf = (open: string | null): string | true | undefined => (open === null ? undefined : open === '' || open === 'open' ? true : open);
 /** a text's scene, self-contained */
 function compiled(source: string, theme: string, mode: 'light' | 'dark', scene: string | null, treatment: string | null) {
   if (!source.trim()) throw new Error('no drawing: its text goes in the element, or in its source');

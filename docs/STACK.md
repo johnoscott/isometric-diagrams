@@ -109,6 +109,88 @@ and no style attributes, and `style(svgElement)` to put them and the pose on as 
 - `open(id?)`, `close()`, `setMode(opening)` (`drawers` and `all` open at once, `one` starts closed), `mode`, `opened`,
   `svg()`, `dispose()`. Under `prefers-reduced-motion` every change is at once.
 
+## Objects and statuses (0.42.0)
+
+Every thing on a group's drawing is an **object** with a **kind**, an **id** and a **status**. The kinds: `group` (the
+building), `workspace` (a floor), `manager`, `worker`, `service`, `schedule`, `room`. **Ids are the host's**, from its workspace
+files' keys: `engine`, `engine/kit`, `studio/gm`. The stack model's own ids are the same with `/` written `--` (`modelIdOf`).
+
+```js
+const { model, objects } = stack.stackFromSpaces(group, spaces, { words: { emptyDesk: '…' }, agents: {}, wear: o => ({ shape: 'dome', colour: '#e2ab8e', mark: 'house' }) });
+const live = stack.applyStatuses(model, objects, { 'engine/kit': { state: 'running', activity: 'waiting' } });
+```
+
+- **`stackFromSpaces(group, spaces, o)`** builds a group's stack/1 model, and every object on it, from what its files say:
+  a floor per member workspace (bottom up, lettered with its key), its manager (`role: manager`) and workers, its services;
+  the group's own manager on the roof with its schedules. `group` is `{ group, title?, manager?: { key, name? }, members:
+  [keys], schedules?: [{ key, name?, every? }] }`; each of `spaces` is `{ key, title?, agents: [{ name, role? }], services?:
+  [{ name, port? }], schedules?, rooms? }`. The host reads its files and gives the facts. `o.words` is required (the engine has no words of its own); `o.wear`
+  gives each member its agent (the host knows which program runs it); `o.agents` draws the members as agents.
+  `objectsFromSpace(space)` gives one workspace's objects alone.
+- **Statuses** are a workspace state's items: `{ state, activity, drift }` (and, for an agent, `screen` and `link`), partial.
+  `lookOf(status)` gives the look: `down`, `drift`, `needs-you`, `working`, `starting`, `idle`, `asleep`, `stopped`,
+  `unknown` (nothing known is never healthy). `statusFor(look, kind)` goes the other way. `rollUp(looks)` is the most urgent.
+  The model `stackFromSpaces` gives has the looks as its state words (`LOOK_STATES`: a tone, a glyph and eyes for each).
+- **A group's live state (group-state-1)** is `{ version: 1, group, items: { [id]: status } }`: every object's status by its
+  id, flat. Chosen over nesting the members' workspace states: a show's step, `el.set()` and a recording all name objects by
+  id, and a flat map merges a partial one by key. A host with workspace states makes one by prefixing each item's key with its
+  workspace's (`engine` + `kit` → `engine/kit`).
+- **`applyStatuses(model, objects, items)`** puts a group state on the model: each member's, service's and schedule's state
+  word becomes its look; an agent's screen and chat light; each floor's problems badge counts what needs a person, is down or
+  has drifted. The model given is not changed.
+
+## Agents (0.42.0)
+
+With `model.agents` (any options, `{}` for the defaults), members are drawn as **agents**, not as avatars with rings: a body
+floating over its plinth with a soft contact shadow, **eyes that say its state**, a headset with its chat light, a screen
+behind it on the plinth, and a mark on the floor under it. No rings and no glyphs: the eyes are the state.
+
+- **The body**: `member.agent.shape` is `sphere`, `cone`, `dome` or `geodesic` (a faceted icosphere), in `member.agent.colour`
+  (`#rrggbb`; default a neutral grey). Shapes and colours are the host's choice: the engine names no program.
+- **The eyes**, from the member's state word: `states[word].eyes`, else its tone's (`TONE_EYES`: critical down, warning
+  needs-you, working working, good and idle idle, off stopped, done asleep). Needs-you is wide and amber, down a red ✕, both
+  outlined so they read on any body.
+- **Facing** (`agents.facing`): `away` at its screen (the default), `turned` 30° toward it, or `toward` the viewer. An agent
+  that needs a person or is down turns to the viewer by itself: with its eyes hidden, that is how those two are seen. Facing
+  away, working shows on its screen. Only the eyes and the headset turn (and a geodesic body's facets); the body is round about
+  its axis.
+- **The screen**: along the plinth's back edge, light in light mode and dark in dark. Blank unless the conversation needs a
+  glyph (`member.screen`: `new`, `asked`, `attached`; asked by itself when it needs a person). Working, it scrolls lines
+  (`agents.working: 'eyes'` leaves that to the eyes).
+- **The headset** (`agents.headset`): `normal` (band, cups, boom; `agents.band` 0.2–1 its size), `boom` (an earpiece and the
+  boom), `off`. Its light is `member.link`: green `connected`, amber `connecting`, red `disconnected` (by itself when stopped or
+  down).
+- **The mark** (`agents.mark`): `floor` (the default: drawn flat on the plinth under the agent, as if projected from above,
+  kept to the plinth), `screen` (its bottom right), `both`, `none`. `member.agent.mark` names a mark **the host registered**:
+  `registerAgentMarks({ house: '<svg markup in a 24 × 24 box>' })`, or `{ light, dark }` where its inks need a dark-mode
+  variant. Without one, the engine's plain mark (a ring and a dot).
+- **Size and float**: `agents.size` (default 1.25) and `agents.float` (grid units over the plinth, default 1.25); the shadow
+  smaller and fainter the higher it floats. A member's name stands over its agent.
+- **Colours** are CSS custom properties a host may set: `--stack-agent-headset`, `-headset-edge`, `-headset-cushion`,
+  `-screen`, `-screen-frame`, `-screen-line`, `-shadow`, `-mark-ink`.
+- **Motion** (`AGENT_MOTION_CSS`, which `<isometric-diagram>` adopts): working, the eyes drift a little; idle, a slow blink;
+  needs-you, the eyes pulse; a working screen scrolls. None under reduced motion. A still has none.
+
+**Painting order, back to front.** An agent is taller than its storey (it floats), so a floor drawn out in front of the floors
+above would have its agents covered by their slabs if a floor's things were all painted with it. Instead each agent is its own
+object, ordered by its station's ground (its foot on the plinth: a floating body sorts with its plinth, never by its head): it
+is painted after each floor above it while its foot stands in front of that floor's front face, counting both floors' slides
+(`agentsAfter(geo, pose)`), up to the first it is behind. A still is painted in its pose's order. Live (`mountStack`, the
+element), `sortStackAgents(root, geo)` orders them from the floors' current transforms each frame while they move
+(`followAgents`), and an agent only ever moves toward the place it has at the end of the move, never back (floors start at
+different moments: without this an agent could go behind a passing slab and come back, a pop). An export can't reorder while
+it plays: `renderStackAnimatedSvg` paints each agent that comes in front a second time, after the highest floor it reaches,
+and its keyframes show one copy or the other.
+
+## In `<isometric-diagram>` (0.42.0)
+
+- `el.stack = model` as before; `el.objects = objects` (from `stackFromSpaces`) lets **`el.set({ 'engine/kit': status })`**
+  name objects by id and count each floor's problems. A status is partial (what it doesn't say stays), or a state word of the
+  model's own. What changes is swapped in place, crossfading (at once under reduced motion); nothing else is drawn again.
+- A new `open` attribute **moves the floors in place**, animated, the agents kept in painting order as they move. A new
+  opening, mode, theme or a model of another shape is drawn anew.
+- Pointed at (or focused: agents are in the tab order), an agent turns to the viewer, and back half a second after.
+
 ## A block (0.38.0)
 
 `block/1` puts several stacks on one block: the buildings stand in a row along the back of a plate, a door from each onto

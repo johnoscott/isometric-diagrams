@@ -1,0 +1,9 @@
+{
+ "_note": "(0.42.0) a group's facts as a host reads them from its workspace files: the studio group, three workspaces",
+ "group": { "group": "studio", "title": "studio", "manager": { "key": "gm" }, "members": ["engine", "town", "switch"], "schedules": [{ "key": "nightly", "every": "daily 02:00" }] },
+ "spaces": [
+  { "key": "engine", "title": "The engine", "agents": [{ "name": "lead", "role": "manager" }, { "name": "kit", "role": "worker" }, { "name": "docs", "role": "worker" }, { "name": "tests", "role": "worker" }], "services": [{ "name": "web", "port": 8180 }], "rooms": ["engine"] },
+  { "key": "town", "title": "The town", "agents": [{ "name": "mayor", "role": "manager" }, { "name": "builder", "role": "worker" }, { "name": "painter", "role": "worker" }], "services": [{ "name": "api", "port": 8190 }], "rooms": ["town"] },
+  { "key": "switch", "title": "The switch", "agents": [{ "name": "operator", "role": "manager" }, { "name": "router", "role": "worker" }], "services": [{ "name": "gateway", "port": 8200 }], "rooms": ["switch"] }
+ ]
+}

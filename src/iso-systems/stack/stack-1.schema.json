@@ -68,7 +68,7 @@
   },
   "states": {
    "type": "object",
-   "description": "the host's state words \u2192 the engine's tones (and an optional glyph)",
+   "description": "the host's state words \u2192 the engine's tones (and an optional glyph; for agents, their eyes)",
    "additionalProperties": {
     "type": "object",
     "required": [
@@ -97,6 +97,20 @@
        "pause",
        "dot"
       ]
+     },
+     "eyes": {
+      "enum": [
+       "down",
+       "drift",
+       "needs-you",
+       "working",
+       "starting",
+       "idle",
+       "asleep",
+       "stopped",
+       "unknown"
+      ],
+      "description": "(0.42.0) an agent's eyes for this state word (none: its tone's)"
      }
     }
    }
@@ -113,6 +127,56 @@
     },
     "emptyDeskSub": {
      "type": "string"
+    }
+   }
+  },
+  "agents": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "(0.42.0) draw the members as agents (a body with eyes, a headset, a screen, a mark), with these options",
+   "properties": {
+    "facing": {
+     "enum": [
+      "away",
+      "turned",
+      "toward"
+     ]
+    },
+    "mark": {
+     "enum": [
+      "floor",
+      "screen",
+      "both",
+      "none"
+     ]
+    },
+    "headset": {
+     "enum": [
+      "normal",
+      "boom",
+      "off"
+     ]
+    },
+    "band": {
+     "type": "number",
+     "minimum": 0.2,
+     "maximum": 1
+    },
+    "working": {
+     "enum": [
+      "screen",
+      "eyes"
+     ]
+    },
+    "size": {
+     "type": "number",
+     "minimum": 0.25,
+     "maximum": 3
+    },
+    "float": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 6
     }
    }
   }
@@ -211,6 +275,46 @@
      "items": {
       "$ref": "#/$defs/resource"
      }
+    },
+    "agent": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "(0.42.0) drawn as an agent (the model's agents): its body's shape and colour, and the mark it shows (a name the host registered)",
+     "properties": {
+      "shape": {
+       "enum": [
+        "sphere",
+        "cone",
+        "dome",
+        "geodesic"
+       ]
+      },
+      "colour": {
+       "type": "string",
+       "pattern": "^#[0-9a-fA-F]{6}$"
+      },
+      "mark": {
+       "type": "string",
+       "pattern": "^[A-Za-z][\\w-]*$"
+      }
+     }
+    },
+    "screen": {
+     "enum": [
+      "quiet",
+      "new",
+      "asked",
+      "attached"
+     ],
+     "description": "(0.42.0) what an agent's screen shows of its conversation"
+    },
+    "link": {
+     "enum": [
+      "connected",
+      "connecting",
+      "disconnected"
+     ],
+     "description": "(0.42.0) an agent's chat light"
     }
    }
   },

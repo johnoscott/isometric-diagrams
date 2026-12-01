@@ -5,8 +5,9 @@
 
 import { iso } from '../../iso-core/kernel.ts';
 import type { StackGeometry } from './layout.ts';
-import type { StackModel, Tone } from './model.ts';
+import { eyesOf, type Member, type StackModel, type Tone } from './model.ts';
 import { closedPose, poseCss, reach, slotDepths, type Pose, type StackMode } from './pose.ts';
+import { agentParts } from './agent.ts';
 
 /** a tone's colour: the host's CSS custom property, else this */
 export const TONE_COLOURS: Record<Tone, string> = { critical: '#d64545', warning: '#e8a33a', working: '#2f9e6a', good: '#2f9e6a', idle: '#9aa0ab', off: '#6b6f78', done: '#5b7fd1' };
@@ -44,7 +45,39 @@ export interface PaintOptions {
   mode?: StackMode;
   /** the pose drawn, as CSS rules inside the SVG (default: closed). Live hosts leave it out and pose the classes themselves */
   pose?: Pose | false;
+  /** (0.42.0) the pose the agents are painted in order for (default: the pose drawn, or closed) */
+  orderFor?: Pose;
+  /** (0.42.0) the theme's mode, for the agents' colours (default light) */
+  theme?: 'light' | 'dark';
+  /** (0.42.0) also paint each agent that can come in front of a higher floor a second time, after the highest it can, hidden
+   *  (data-late; an animation shows one or the other): for an export that can't reorder */
+  lateCopies?: Record<string, number>;
 }
+
+/** (0.42.0) Painting order, back to front: for each agent, the floor it is painted after. Its own floor, unless its foot (its
+ *  station's ground: a floating body sorts with its plinth, never by its head) stands in front of a higher floor's front
+ *  face, the floors' slides counted: then after each such floor, in order, up to the first it is behind. */
+export function agentsAfter(geo: StackGeometry, pose: Pose): Record<string, number> {
+  const N = geo.floors.length, u = (k: number) => pose[k]?.u ?? 0, out: Record<string, number> = {};
+  for (const [id, a] of Object.entries(geo.avatars)) {
+    const f = a.floor, ay = a.at[1] + u(f);
+    let after = f;
+    for (let j = f + 1; j < N; j++) { if (ay > geo.D + u(j)) after = j; else break; }
+    out[id] = after;
+  }
+  return out;
+}
+/** (0.42.0) a member's agent, drawn at its plinth: its screen, the mark on the floor and its shadow, and the agent floating */
+export function agentGroup(m: StackModel, geo: StackGeometry, x: Member, k: number, theme: 'light' | 'dark', yaw?: number, cls = '', inner = ''): string {
+  const a = geo.avatars[x.id], o = iso(...a.plinth);
+  const eyes = eyesOf(m, x.state);
+  const screen = x.screen && x.screen !== 'quiet' ? x.screen : eyes === 'needs-you' ? 'asked' : 'quiet';
+  const link = x.link ?? (eyes === 'stopped' || eyes === 'down' ? 'disconnected' : 'connected');
+  const p = agentParts({ shape: x.agent?.shape ?? 'sphere', ...(x.agent?.colour ? { colour: x.agent.colour } : {}), eyes, screen, link, ...(x.agent?.mark ? { mark: x.agent.mark } : {}) }, m.agents, theme, `ag-${esc(x.id)}`, yaw);
+  return `<g class="st-f${k} st-agent${cls ? ' ' + cls : ''}" data-agent="${esc(x.id)}" data-item="${esc(x.id)}" data-eyes="${eyes}" data-screen="${screen}" data-link="${link}" role="img" tabindex="0" aria-label="${esc(x.name)}"><g${inner ? ` class="${inner}"` : ''} transform="translate(${o[0].toFixed(1)} ${o[1].toFixed(1)})">${p.screen}${p.floor}${p.agent}</g></g>`;
+}
+/** every member of a model, by id */
+export const membersOf = (m: StackModel): Map<string, Member> => new Map([...m.floors.flatMap(f => [f.manager, ...(f.members ?? [])]), ...(m.roof?.members ?? [])].filter((x): x is Member => !!x).map(x => [x.id, x]));
 
 /** The stack, posable: every floor's things tagged st-f<k> (its move), its walls st-drop<k> (their sinking), its names and
  *  glyphs st-lab<k>, its slot shell st-slot<k>; and a pose's CSS (closed by default) inside. */
@@ -57,14 +90,30 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
   const b0 = svg.indexOf('<g class="g-blocks">') + '<g class="g-blocks">'.length, b1 = svg.indexOf('<g class="g-air">') - 4;
   const groups = groupsOf(svg.slice(b0, b1));
   const bucket = new Map<number, string[]>();
+  // (0.42.0) agents: each member's avatar is drawn as its agent; painted after the floors it stands in front of (late[k]: after
+  // floor k's walls), back to front among them
+  const members = geo.agents ? membersOf(m) : new Map<string, Member>(), theme = o.theme ?? 'light';
+  const after = geo.agents ? agentsAfter(geo, o.orderFor ?? (o.pose || closedPose(geo))) : {};
+  const late = new Map<number, { depth: number; text: string }[]>();
+  const depthOf = (id: string, k: number) => { const a = geo.avatars[id], u = (o.orderFor ?? (o.pose || closedPose(geo)))[k]?.u ?? 0; return a.at[0] + a.at[1] + u; };
   const slab: Record<number, { lft: string; rgt: string; top?: string; ink: string }> = {};
   for (const g of groups) {
     const k = floorOf(g.id);
     if (floors.includes(g.id)) { const l = /class="lft" fill="([^"]+)" stroke="([^"]+)"/.exec(g.text), r = /class="rgt" fill="([^"]+)"/.exec(g.text), t = /class="top" fill="([^"]+)"/.exec(g.text); if (l && r) slab[k] = { lft: l[1], rgt: r[1], ...(t ? { top: t[1] } : {}), ink: l[2] }; }
     const cls = k >= 0 ? ` class="st-f${k}"` : '';
     let text = g.text.replace(/^<g data-item=/, `<g${cls} data-item=`);
+    const ag = members.get(g.id);
+    if (ag && Object.hasOwn(geo.avatars, g.id)) {
+      // (an export's second copy, after the highest floor it can come in front of; its animation shows one copy or the other:
+      //  st-ag<i> the first, st-agl<i> the second, each on the inner group, as the outer one's class carries its floor's move)
+      const L = o.lateCopies?.[g.id], i = Object.keys(geo.avatars).indexOf(g.id), copy = L !== undefined && L !== k;
+      text = agentGroup(m, geo, ag, k, theme, undefined, '', copy ? `st-ag${i}` : '');
+      if (after[g.id] !== k) { (late.get(after[g.id]) ?? late.set(after[g.id], []).get(after[g.id])!).push({ depth: depthOf(g.id, k), text }); continue; }
+      if (copy) (late.get(L) ?? late.set(L, []).get(L)!).push({ depth: depthOf(g.id, k), text: agentGroup(m, geo, ag, k, theme, undefined, 'st-late', `st-agl${i}`).replace(/ data-agent="/, ' data-late="').replace(/ data-item="[^"]*"/, '').replace(/ role="img" tabindex="0" aria-label="[^"]*"/, ' aria-hidden="true"') });
+      const list = bucket.get(k) ?? bucket.set(k, []).get(k)!; list.push(text); continue;
+    }
     // a ring under each member's avatar, just after its plinth (it lies on the plinth's top)
-    const av = g.id.endsWith('-plinth') ? geo.avatars[g.id.slice(0, -7)] : undefined;
+    const av = g.id.endsWith('-plinth') && !geo.agents ? geo.avatars[g.id.slice(0, -7)] : undefined;
     if (av) {
       const [x, y, z] = av.at, rx = 1.3 * C * S, ry = rx * 0.58, c = iso(x, y, z);   // wider than the avatar's own plate
       text += `<g class="st-f${k} st-ring" data-ring="${esc(g.id.slice(0, -7))}" data-tone="${av.tone}"><ellipse cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="none" style="stroke:${tone(av.tone)}" stroke-width="3.5"${av.tone === 'off' ? ' stroke-dasharray="3 4"' : av.tone === 'working' ? ' stroke-dasharray="9 5"' : ''}/></g>`;
@@ -106,7 +155,7 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
   const roofList = bucket.get(ROOF) ?? [];
   roofList.splice(2, 0, marking());   // after the roof's plate and its (empty) lettering
   let blocks = (bucket.get(-1) ?? []).join('');
-  for (let k = 0; k < N; k++) blocks += slot(k) + (bucket.get(k) ?? []).join('') + (o.walls ? walls(k) : '');
+  for (let k = 0; k < N; k++) blocks += slot(k) + (bucket.get(k) ?? []).join('') + (o.walls ? walls(k) : '') + (late.get(k) ?? []).sort((p, q) => p.depth - q.depth).map(x => x.text).join('');
   let out = svg.slice(0, b0) + blocks + svg.slice(b1);
 
   // ---- the labels and glyphs: each floor's tagged st-lab<k> (a pose shows them as its floor opens; the roof's always), inside
@@ -115,7 +164,7 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
   const keep = groupsOf(out.slice(l0, l1)).map(g => { const k = floorOf(g.id); return k >= 0 ? `<g class="st-f${k}">${g.text.replace(/^<g data-item=/, `<g class="st-lab${k}" data-item=`)}</g>` : g.text; });
   let glyphs = '';
   for (const [id, a] of Object.entries(geo.avatars)) {
-    if (!a.glyph) continue;
+    if (!a.glyph || geo.agents) continue;
     const c = iso(a.at[0] + 0.75, a.at[1] - 0.55, a.at[2] + 1.6);
     glyphs += `<g class="st-f${a.floor}"><g class="st-lab${a.floor} st-glyph" data-glyph="${esc(id)}"><circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="9" style="fill:${tone(a.tone)}" stroke="#fff" stroke-width="2"/>${glyph(a.glyph, c[0], c[1])}</g></g>`;
   }

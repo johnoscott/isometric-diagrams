@@ -4,6 +4,7 @@
 // draws; paint.ts adds what it can't draw yet (the lettering, walls, the roof's marking, state rings) and the paint order.
 
 import { avatarAsset, type Floor, type Member, type Resource, type StackModel } from './model.ts';
+import { AGENT_FOOT, agentHeight } from './agent.ts';
 
 export interface StackGeometry {
   /** a slab's footprint and thickness, and floor to floor */
@@ -14,8 +15,10 @@ export interface StackGeometry {
   floors: string[];
   /** every drawn thing's id → its floor's index */
   floorOf: Record<string, number>;
-  /** the members' avatars: id → [x, y, z] of the avatar's foot centre, and its floor */
-  avatars: Record<string, { at: [number, number, number]; floor: number; tone: string; glyph?: string }>;
+  /** the members' avatars: id → [x, y, z] of the avatar's foot centre, and its floor; (0.42.0) the plinth's corner, for an agent */
+  avatars: Record<string, { at: [number, number, number]; floor: number; tone: string; glyph?: string; plinth: [number, number, number] }>;
+  /** (0.42.0) the members are drawn as agents */
+  agents: boolean;
   /** the core: [x, y, side] */
   core: [number, number, number];
   /** the roof's marking band, in the roof's own frame: [x0, y0, x1, y1] */
@@ -35,7 +38,7 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
   const W = Math.max(22, Math.ceil((most + 1) * SLOT + 1));   // the members' slots and the manager's after them
   const floorIds = [...m.floors.map(f => f.id), `${m.id}-roof`];
   const Z = floorIds.map((_, k) => k * H);
-  const geo: StackGeometry = { W, D, T, H, Z, floors: floorIds, floorOf: {}, avatars: {}, core: [-2.8, 2.0, 2.4], band: [1.0, 3.6, W - 1, D - 0.8] };
+  const geo: StackGeometry = { W, D, T, H, Z, floors: floorIds, floorOf: {}, avatars: {}, agents: !!m.agents, core: [-2.8, 2.0, 2.4], band: [1.0, 3.6, W - 1, D - 0.8] };
   const tone = (w?: string) => (w !== undefined && Object.hasOwn(m.states, w) ? m.states[w] : { tone: 'idle' as const, glyph: undefined });
   const mine = (k: number, id: string) => { geo.floorOf[id] = k; return id; };
 
@@ -49,12 +52,15 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
     const t = tone(x.state);
     const res = x.resources ?? [];
     const spots: [number, number][] = [[0.2, 1.95], [1.45, 2.1], [2.45, 0.25], [2.45, 1.4]];
-    geo.avatars[x.id] = { at: [at[0] + 1.05, at[1] + 0.95, Z[k] + T + 0.35], floor: k, tone: t.tone, ...(t.glyph ? { glyph: t.glyph } : {}) };
+    // (0.42.0) an agent stands on its plinth's middle (AGENT_FOOT), as tall as it floats: its node holds its place and its name
+    // over it (paint.ts draws the agent there); no badge (its mark is the agent's)
+    const ag = !!m.agents, foot: [number, number] = ag ? AGENT_FOOT : [1.05, 0.95];
+    geo.avatars[x.id] = { at: [at[0] + foot[0], at[1] + foot[1], Z[k] + T + 0.35], floor: k, tone: t.tone, ...(t.glyph ? { glyph: t.glyph } : {}), plinth: [at[0], at[1], Z[k] + T + 0.35] };
     return {
       id: mine(k, `${x.id}-plinth`), asset: 'block', role: 'pad', size: [...PLINTH, 0.35], at, ...(ghost ? { ghost: true } : {}),
       nodes: [
-        { id: mine(k, x.id), asset: avatarAsset(x.avatar), role: x.role === 'manager' ? 'lead' : 'work', size: [1.3, 1.3, 1.4], at: [0.4, 0.3], label: x.name, ...(x.sub ? { sub: x.sub } : {}), 'label-at': { side: 'above' }, ...(ghost ? { ghost: true } : {}) },
-        ...(x.mark ? [{ id: mine(k, `${x.id}-badge`), asset: 'block', role: 'pad', size: [0.8, 0.8, 0.12], at: [1.75, 0.35], deco: [{ icon: x.mark }] }] : []),
+        { id: mine(k, x.id), asset: avatarAsset(x.avatar), role: x.role === 'manager' ? 'lead' : 'work', size: [1.3, 1.3, ag ? agentHeight(m.agents) : 1.4], at: ag ? [foot[0] - 0.65, foot[1] - 0.65] : [0.4, 0.3], label: x.name, ...(x.sub ? { sub: x.sub } : {}), 'label-at': { side: 'above' }, ...(ghost ? { ghost: true } : {}) },
+        ...(x.mark && !ag ? [{ id: mine(k, `${x.id}-badge`), asset: 'block', role: 'pad', size: [0.8, 0.8, 0.12], at: [1.75, 0.35], deco: [{ icon: x.mark }] }] : []),
         ...res.slice(0, 4).map((r, i) => ({ ...resourceNode(k, r, spots[i]), ...(ghost ? { ghost: true } : {}) })),
       ],
     };

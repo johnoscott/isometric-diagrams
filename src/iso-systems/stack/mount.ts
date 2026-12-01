@@ -66,6 +66,53 @@ export function applyPose(scope: Element, geo: StackGeometry, mode: StackMode, t
     }
   }
 }
+/** (0.42.0) Painting order, live: each agent back to front among the floors by its foot (its station's ground), from the floors'
+ *  poses as they are now (their computed transforms: mid-move too). While floors move, an agent's place only goes toward the
+ *  place it has in the pose they move to (their inline styles), never back: floors start at different moments, and an agent
+ *  taller than its storey can meet a slab that passes over it; this keeps it from going behind and coming back (a pop). */
+export function sortStackAgents(root: Element, geo: StackGeometry): void {
+  const blocks = root.querySelector('.g-blocks'); if (!blocks) return;
+  const N = geo.floors.length, CS = Math.cos(Math.PI / 6) * 34;
+  const slide = (k: number, final: boolean) => {
+    const e = blocks.querySelector<SVGElement>(`:scope > .st-f${k}:not(.st-agent)`); if (!e) return 0;
+    const t = final ? e.style.transform : getComputedStyle(e).transform; if (!t || t === 'none') return 0;
+    return -new DOMMatrix(t).e / CS;
+  };
+  const u = Array.from({ length: N }, (_, k) => slide(k, false)), uF = Array.from({ length: N }, (_, k) => slide(k, true));
+  const kids = Array.from(blocks.children);
+  const last = new Map<number, Element>();
+  for (const c of kids) { if (c.classList.contains('st-agent')) continue; const mm = /\bst-f(\d+)\b/.exec(c.getAttribute('class') ?? ''); if (mm) last.set(Number(mm[1]), c); }
+  const order = [...last].sort((p, q) => kids.indexOf(p[1]) - kids.indexOf(q[1]));
+  const groups = new Map<Element, { g: Element; depth: number }[]>();
+  for (const g of Array.from(blocks.querySelectorAll(':scope > .st-agent[data-agent]'))) {
+    const id = g.getAttribute('data-agent')!, a = geo.avatars[id]; if (!a) continue;
+    const f = a.floor, own = blocks.querySelector(`:scope > [data-item="${CSS.escape(id)}-plinth"]`); if (!own) continue;
+    const place = (uu: number[]) => {
+      const ay = a.at[1] + uu[f];
+      let anchor: Element = own, at = kids.indexOf(own);
+      for (const [j, end] of order) { if (j === f) continue; const i = kids.indexOf(end); if (i < at) continue; if (ay > geo.D + uu[j]) { anchor = end; at = i; } else break; }
+      return { anchor, at };
+    };
+    const now = place(u), fin = place(uF);
+    let prev = g.previousElementSibling; while (prev && prev.classList.contains('st-agent')) prev = prev.previousElementSibling;
+    const cur = prev ? kids.indexOf(prev) : now.at, lo = Math.min(cur, fin.at), hi = Math.max(cur, fin.at);
+    const anchor = now.at >= lo && now.at <= hi ? now.anchor : cur === fin.at || !prev ? fin.anchor : prev;
+    (groups.get(anchor) ?? groups.set(anchor, []).get(anchor)!).push({ g, depth: a.at[0] + a.at[1] + u[f] });
+  }
+  for (const [anchor, list] of groups) {
+    list.sort((p, q) => p.depth - q.depth);
+    let prev: Element = anchor;
+    for (const { g } of list) { if (prev.nextElementSibling !== g) prev.after(g); prev = g; }
+  }
+}
+/** (0.42.0) keep a drawing's agents in painting order while its floors move (each frame, until no floor animates) */
+export function followAgents(root: Element, geo: StackGeometry): void {
+  if (!geo.agents || typeof requestAnimationFrame !== 'function') return;
+  const moving = () => Array.from(root.querySelectorAll<SVGElement>('.g-blocks > [class*="st-f"]:not(.st-agent)')).some(e => e.getAnimations().length > 0);
+  const tick = () => { if (!root.isConnected) return; sortStackAgents(root, geo); if (moving()) requestAnimationFrame(tick); };
+  tick(); requestAnimationFrame(tick);
+}
+
 /** (0.38.0) after a redraw: what changed crossfades from its old look, what came fades in, what went fades out as a ghost */
 export function crossfade(old: Map<string, Element>, after: Element, ms = 450): void {
   if (reducedMotion() || typeof (after as SVGElement).animate !== 'function') return;
@@ -96,7 +143,7 @@ export function mountStack(el: Element, model: StackModel, o: MountStackOptions)
   const svgEl = () => el.querySelector('svg');
   let disposed = false;
 
-  const pose_ = (to: Pose, from?: Pose) => { const root = svgEl(); if (root) applyPose(root, geo, mode, to, from, o.move); pose = to; };
+  const pose_ = (to: Pose, from?: Pose) => { const root = svgEl(); if (root) { applyPose(root, geo, mode, to, from, o.move); followAgents(root, geo); } pose = to; };
   const draw = () => { el.innerHTML = renderStackSvg(current, { ...o, opening: mode, open: undefined }).replace(/<style>[^<]*<\/style>/, ''); a11y(); };
   /** the floors as buttons, bottom up, named by their lettering */
   const a11y = () => {

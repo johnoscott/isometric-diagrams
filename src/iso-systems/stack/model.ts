@@ -28,6 +28,32 @@ export const AVATARS = ['orb', 'session'] as const;
 export type Avatar = (typeof AVATARS)[number];
 /** the asset a member's avatar is drawn with */
 export const avatarAsset = (avatar: Avatar | undefined): Avatar => (avatar === 'orb' ? 'orb' : 'session');
+/** (0.42.0) an agent's body: one of these shapes (the host's choice; the engine names no program) */
+export const AGENT_SHAPES = ['sphere', 'cone', 'dome', 'geodesic'] as const;
+export type AgentShape = (typeof AGENT_SHAPES)[number];
+/** (0.42.0) the eyes an agent can have: the one thing that says its state */
+export const EYES = ['down', 'drift', 'needs-you', 'working', 'starting', 'idle', 'asleep', 'stopped', 'unknown'] as const;
+export type Eyes = (typeof EYES)[number];
+/** (0.42.0) what an agent's screen shows of its conversation (blank unless it needs to say something), and its chat light */
+export const SCREENS = ['quiet', 'new', 'asked', 'attached'] as const;
+export const LINKS = ['connected', 'connecting', 'disconnected'] as const;
+/** (0.42.0) how the members are drawn as agents: options for every agent of the stack */
+export interface AgentsOptions {
+  /** which way they face: away, at their screens (the default), turned 30° toward them, or toward the viewer. An agent that
+   *  needs a person, or is down, turns to the viewer by itself */
+  facing?: 'away' | 'turned' | 'toward';
+  /** where an agent's mark is drawn: on the floor under it (the default), on its screen, both, or none */
+  mark?: 'floor' | 'screen' | 'both' | 'none';
+  /** the headset: band, cups and boom (normal, the default), the boom alone with an earpiece (boom), or none (off) */
+  headset?: 'normal' | 'boom' | 'off';
+  /** the band's size, 0.2 to 1 (default 1) */
+  band?: number;
+  /** working shown on the screen as scrolling lines (the default), or by the eyes alone */
+  working?: 'screen' | 'eyes';
+  /** the body's size (default 1.25) and how high it floats over its plinth, grid units (default 1.25) */
+  size?: number;
+  float?: number;
+}
 export interface Member {
   id: string;
   name: string;
@@ -46,6 +72,13 @@ export interface Member {
   kept?: boolean;
   restarting?: boolean;
   resources?: Resource[];
+  /** (0.42.0) drawn as an agent (the model's `agents`): its body's shape and colour, and the mark it shows (a name the host
+   *  registered with registerAgentMarks). None said: a sphere in a neutral grey, with the engine's plain mark */
+  agent?: { shape?: AgentShape; colour?: string; mark?: string };
+  /** (0.42.0) an agent's screen (default quiet: blank; asked when its state is needs-you) and its chat light (default
+   *  connected; disconnected when its eyes are stopped or down) */
+  screen?: (typeof SCREENS)[number];
+  link?: (typeof LINKS)[number];
 }
 export interface Floor {
   id: string;
@@ -74,8 +107,11 @@ export interface StackModel {
   roof?: { members?: Member[]; resources?: Resource[] };
   /** the core beside the stack: its name, as drawn */
   core?: { label: string; sub?: string };
-  /** the host's state words → the engine's tones and glyphs. Required: the engine has no words of its own */
-  states: Record<string, { tone: Tone; glyph?: Glyph }>;
+  /** the host's state words → the engine's tones and glyphs (and, for agents, their eyes: none said, the tone's). Required:
+   *  the engine has no words of its own */
+  states: Record<string, { tone: Tone; glyph?: Glyph; eyes?: Eyes }>;
+  /** (0.42.0) draw the members as agents (a body with eyes, a headset, a screen behind, a mark), not as avatars with rings */
+  agents?: AgentsOptions;
   /** the few words the engine draws that aren't in the model's names. Required */
   words: { emptyDesk: string; emptyDeskSub?: string };
 }
@@ -97,6 +133,15 @@ export function checkStack(m: unknown): StackProblem[] {
   for (const [w, s] of Object.entries(states)) {
     if (!isObj(s) || !TONES.includes(s.tone as Tone)) bad(`/states/${w}/tone`, `one of ${TONES.join(', ')}`);
     else if (s.glyph !== undefined && !GLYPHS.includes(s.glyph as Glyph)) bad(`/states/${w}/glyph`, `one of ${GLYPHS.join(', ')}`);
+    else if (s.eyes !== undefined && !EYES.includes(s.eyes as Eyes)) bad(`/states/${w}/eyes`, `one of ${EYES.join(', ')}`);
+  }
+  if (m.agents !== undefined) {
+    const a = m.agents;
+    const one = (k: string, ok: readonly string[]) => { if (isObj(a) && a[k] !== undefined && !ok.includes(a[k] as string)) bad(`/agents/${k}`, `one of ${ok.join(', ')}`); };
+    const num = (k: string, lo: number, hi: number) => { if (isObj(a) && a[k] !== undefined && (typeof a[k] !== 'number' || !((a[k] as number) >= lo && (a[k] as number) <= hi))) bad(`/agents/${k}`, `a number from ${lo} to ${hi}`); };
+    if (!isObj(a)) bad('/agents', 'the agents\' options: an object');
+    one('facing', ['away', 'turned', 'toward']); one('mark', ['floor', 'screen', 'both', 'none']); one('headset', ['normal', 'boom', 'off']); one('working', ['screen', 'eyes']);
+    num('band', 0.2, 1); num('size', 0.25, 3); num('float', 0, 6);
   }
   const ids = new Set<string>();
   const id = (v: unknown, path: string) => { if (typeof v !== 'string' || !ID.test(v)) bad(path, 'an id: letters, digits, - and _, starting with a letter'); else if (ids.has(v)) bad(path, `"${v}" is used twice`); else ids.add(v); };
@@ -115,6 +160,16 @@ export function checkStack(m: unknown): StackProblem[] {
     if (x.role !== 'manager' && x.role !== 'member') bad(`${p}/role`, 'manager or member');
     if (x.avatar !== undefined && !(AVATARS as readonly unknown[]).includes(x.avatar)) bad(`${p}/avatar`, `what it wears: ${AVATARS.join(' or ')}`);
     if (x.state === undefined) bad(`${p}/state`, 'a state word'); else word(x.state, `${p}/state`);
+    if (x.agent !== undefined) {
+      if (!isObj(x.agent)) bad(`${p}/agent`, 'an agent\'s body: an object');
+      else {
+        if (x.agent.shape !== undefined && !(AGENT_SHAPES as readonly unknown[]).includes(x.agent.shape)) bad(`${p}/agent/shape`, `one of ${AGENT_SHAPES.join(', ')}`);
+        if (x.agent.colour !== undefined && (typeof x.agent.colour !== 'string' || !/^#[0-9a-f]{6}$/i.test(x.agent.colour))) bad(`${p}/agent/colour`, 'a colour, #rrggbb');
+        if (x.agent.mark !== undefined && (typeof x.agent.mark !== 'string' || !ID.test(x.agent.mark))) bad(`${p}/agent/mark`, 'a mark\'s name: letters, digits, - and _, starting with a letter');
+      }
+    }
+    if (x.screen !== undefined && !(SCREENS as readonly unknown[]).includes(x.screen)) bad(`${p}/screen`, `one of ${SCREENS.join(', ')}`);
+    if (x.link !== undefined && !(LINKS as readonly unknown[]).includes(x.link)) bad(`${p}/link`, `one of ${LINKS.join(', ')}`);
     (Array.isArray(x.resources) ? x.resources : []).forEach((r, i) => resource(r, `${p}/resources/${i}`));
   };
   if (!Array.isArray(m.floors) || !m.floors.length) bad('/floors', 'one floor or more, bottom up');
@@ -135,6 +190,11 @@ export function checkStack(m: unknown): StackProblem[] {
   }
   return out;
 }
+
+/** (0.42.0) the eyes a tone gives, where a state word doesn't say */
+export const TONE_EYES: Record<Tone, Eyes> = { critical: 'down', warning: 'needs-you', working: 'working', good: 'idle', idle: 'idle', off: 'stopped', done: 'asleep' };
+/** (0.42.0) The eyes of a state word: its own (states[word].eyes), else its tone's. */
+export const eyesOf = (m: Pick<StackModel, 'states'>, word?: string): Eyes => (word !== undefined && Object.hasOwn(m.states, word) ? m.states[word].eyes ?? TONE_EYES[m.states[word].tone] : 'unknown');
 
 /** The tone of a state word ('idle' for none). */
 export const toneOf = (m: Pick<StackModel, 'states'>, word?: string): Tone => (word !== undefined && Object.hasOwn(m.states, word) ? m.states[word].tone : 'idle');

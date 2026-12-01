@@ -796,3 +796,78 @@ test('a picture in the element (0.41.0): a fault in words; the last of stack and
   const back = await d.ev<{ items: number; sheets: number }>(`${E} el.picture = undefined; await tick(80); return { items: s().querySelectorAll('[data-item]').length, sheets: r.adoptedStyleSheets.length };`);
   assert.ok(back.items > 10, 'the text drawn again'); assert.equal(back.sheets, 1, 'the picture\'s stylesheet gone');
 }));
+
+// ---------- 0.42.0: a group's objects, live: el.set() in place; floors moved in place, the agents painted back to front ----------
+const STUDIO = await (async () => {
+  const { stackFromSpaces } = await import('../src/iso-systems/stack/index.ts');
+  const f = JSON.parse(read('test/fixtures/stack/studio.facts.json'));
+  return stackFromSpaces(f.group, f.spaces, { words: { emptyDesk: 'desk · empty' }, agents: {}, wear: o => ({ shape: (['sphere', 'cone', 'dome', 'geodesic'] as const)[o.name.length % 4] }) });
+})();
+const S42 = `const el = document.querySelector('isometric-diagram'), r = el.shadowRoot, svg = () => r.querySelector('.iso-play-stage svg');`;
+
+test('a group\'s objects in the element (0.42.0): el.set() names objects by id and swaps only what changes, in place; a fault said', opts, page(`<isometric-diagram mode="light" opening="one" open="town"></isometric-diagram>`, async d => {
+  await d.ev(`${S42} el.objects = ${JSON.stringify(STUDIO.objects)}; el.stack = ${JSON.stringify(STUDIO.model)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .st-agent')`, 'the agents drawn');
+  const before = await d.ev<{ n: number; rings: number }>(`${S42} const s = svg(); s.__mine = 1; s.querySelector('[data-agent="town--painter"]').__mine = 1; return { n: s.querySelectorAll('.st-agent').length, rings: s.querySelectorAll('[data-ring]').length };`);
+  assert.deepEqual(before, { n: 10, rings: 0 });
+  const after = await d.ev<Record<string, unknown>>(`${S42} el.set({ 'engine/kit': { state: 'running', activity: 'waiting' }, 'town/mayor': { state: 'running', activity: 'working' }, 'town/builder': { screen: 'new' } }); await tick(60);
+    const s = svg(), kit = s.querySelector('[data-agent="engine--kit"]'), mayor = s.querySelector('[data-agent="town--mayor"]'), builder = s.querySelector('[data-agent="town--builder"]');
+    return { same: s.__mine === 1, painterKept: s.querySelector('[data-agent="town--painter"]').__mine === 1, kit: kit.getAttribute('data-eyes'), kitScreen: kit.getAttribute('data-screen'), mayor: mayor.getAttribute('data-eyes'), builder: builder.getAttribute('data-screen'),
+      badge: s.querySelector('[data-lettering="engine"] .st-problems')?.textContent ?? '', fading: s.getAnimations({ subtree: true }).some(a => a.effect.getTiming().iterations !== Infinity), posed: mayor.style.transform !== '', calm: matchMedia('(prefers-reduced-motion: reduce)').matches };`);
+  // (under reduced motion the swap is at once: nothing fades)
+  assert.deepEqual(after, { same: true, painterKept: true, kit: 'needs-you', kitScreen: 'asked', mayor: 'working', builder: 'new', badge: '1', fading: !after.calm, posed: true, calm: after.calm });
+  // partial: what a status doesn't say stays (builder's screen, set before, with its state now)
+  const partial = await d.ev<string[]>(`${S42} el.set({ 'town/builder': { state: 'running', activity: 'working' } }); await tick(60); const b = svg().querySelector('[data-agent="town--builder"]'); return [b.getAttribute('data-eyes'), b.getAttribute('data-screen')];`);
+  assert.deepEqual(partial, ['working', 'new']);
+  const err = await d.ev<string>(`${S42} try { el.set({ 'nowhere/kit': 'idle' }); return ''; } catch (e) { return e.message; }`);
+  assert.match(err, /nowhere\/kit/);
+}));
+
+test('a stack of agents in the element (0.42.0): a new open moves the floors in place; the agents painted back to front as they move, no pops; at rest, the front ones over the slab above', opts, page(`<isometric-diagram mode="light" opening="one"></isometric-diagram>`, async d => {
+  await d.ev(`${S42} el.objects = ${JSON.stringify(STUDIO.objects)}; el.stack = ${JSON.stringify(STUDIO.model)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .st-agent')`, 'the agents drawn');
+  // each frame of the move: town's agents' place (the floor of the part each is painted just after), and the svg the same one
+  const seen = await d.ev<{ same: boolean; runs: Record<string, string[]>; frames: number; calm: boolean }>(`${S42} const s = svg(); s.__mine = 1;
+    const ids = ['town--mayor', 'town--builder', 'town--painter'], runs = Object.fromEntries(ids.map(i => [i, []]));
+    const place = id => { let p = s.querySelector('[data-agent="' + id + '"]').previousElementSibling; while (p && p.classList.contains('st-agent')) p = p.previousElementSibling; return /st-f(\\d+)/.exec(p?.getAttribute('class') ?? '')?.[1] ?? '-'; };
+    let frames = 0; const t0 = performance.now(); el.setAttribute('open', 'town');
+    await new Promise(done => { const f = () => { frames++; for (const i of ids) { const v = place(i), r = runs[i]; if (r[r.length - 1] !== v) r.push(v); } if (performance.now() - t0 < 1500) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
+    return { same: svg().__mine === 1, runs, frames, calm: matchMedia('(prefers-reduced-motion: reduce)').matches };`);
+  assert.ok(seen.same, 'moved in place, not drawn again');
+  assert.ok(seen.frames > 20, `${seen.frames} frames`);
+  for (const [id, runs] of Object.entries(seen.runs)) {
+    assert.equal(new Set(runs).size, runs.length, `${id}: no pop (${runs.join('→')})`);
+    // (under reduced motion the floors are out at once: it may be in its place from the first frame)
+    if (!seen.calm) assert.equal(runs[0], '1', `${id} starts with its floor`);
+    assert.equal(runs.at(-1), '3', `${id} ends after the roof, in front of the floors above`);
+  }
+  // at rest: a point on mayor's body that the switch floor's slab also covers: mayor is on top
+  const top = await d.ev<{ covered: boolean; mine: boolean }>(`${S42} const s = svg(), b = s.querySelector('[data-agent="town--mayor"] [data-part="body"]'), box = b.getBoundingClientRect();
+    for (let y = box.top + 2; y < box.bottom - 2; y += 3) for (let x = box.left + 2; x < box.right - 2; x += 3) {
+      const hits = r.elementsFromPoint(x, y), mine = hits.findIndex(e => b.contains(e)), slab = hits.findIndex(e => e.closest('[data-item="switch"]'));
+      if (mine >= 0 && slab >= 0) return { covered: true, mine: mine < slab };
+    }
+    return { covered: false, mine: false };`);
+  assert.deepEqual(top, { covered: true, mine: true });
+  // closed again: back with its floor
+  const back = await d.ev<string>(`${S42} el.removeAttribute('open'); await tick(1600); let p = svg().querySelector('[data-agent="town--mayor"]').previousElementSibling; while (p.classList.contains('st-agent')) p = p.previousElementSibling; return /st-f(\\d+)/.exec(p.getAttribute('class'))[1];`);
+  assert.equal(back, '1');
+}));
+
+test('a stack of agents in the element (0.42.0): pointed at, an agent turns to the viewer and back; its eyes move', opts, page(`<isometric-diagram mode="light" opening="all" open></isometric-diagram>`, async d => {
+  await d.ev(`${S42} el.objects = ${JSON.stringify(STUDIO.objects)}; el.stack = ${JSON.stringify(STUDIO.model)}; await tick(80); el.set({ 'town/builder': { state: 'running', activity: 'idle' }, 'engine/kit': { state: 'running', activity: 'working' } });`);
+  await d.until(`document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg [data-agent="town--builder"]')?.getAttribute('data-eyes') === 'idle'`, 'set');
+  const face = `${S42} return !!svg().querySelector('[data-agent="town--builder"] [data-feat="face"]');`;
+  assert.equal(await d.ev(face), false, 'away: no face');
+  const p = await d.ev<{ x: number; y: number }>(`${S42} const b = svg().querySelector('[data-agent="town--builder"] [data-part="body"]').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };`);
+  await d.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...p });
+  await d.ev('await tick(900);');
+  assert.equal(await d.ev(face), true, 'turned to the viewer');
+  await d.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+  await d.ev('await tick(1500);');
+  assert.equal(await d.ev(face), false, 'and back');
+  // working: the eyes of a working agent drift (CSS), and its screen scrolls
+  const moving = await d.ev<{ n: number; calm: boolean }>(`${S42} return { n: svg().querySelector('[data-agent="engine--kit"]').getAnimations({ subtree: true }).length, calm: matchMedia('(prefers-reduced-motion: reduce)').matches };`);
+  // (none under reduced motion)
+  if (moving.calm) assert.equal(moving.n, 0); else assert.ok(moving.n >= 1, `${moving.n} animations`);
+}));

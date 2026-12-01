@@ -1,6 +1,6 @@
 {
- "note": "isometric-diagram.js (scripts/build-iso.ts's playerIso), bytes; each is checked within 3% (test/dist-iso.test.ts). Recorded at 0.22.0, on review: what 0.21.0 built (compare in it). Re-recorded at 0.40.0, on review by the group manager: the element draws an opened stack (el.stack), +4.0% bytes and +5.5% gzipped over 0.22.0's 477755 / 132761, the stack's drawing about 15.5 KB of it. Re-record only on review, with the reason here",
- "at": "0.40.0",
- "min": 496750,
- "gzip": 140056
+ "note": "isometric-diagram.js (scripts/build-iso.ts's playerIso), bytes; each is checked within 3% (test/dist-iso.test.ts). Recorded at 0.22.0, on review: what 0.21.0 built (compare in it). Re-recorded at 0.40.0, on review by the group manager: the element draws an opened stack (el.stack), +4.0% bytes and +5.5% gzipped over 0.22.0's 477755 / 132761, the stack's drawing about 15.5 KB of it. Re-record only on review, with the reason here. Re-recorded at 0.42.0, approved by the group manager overnight under the owner's instruction: the agent drawing, the object model's statuses and the live stack (el.set, in-place transitions), +5.8% bytes and +7.8% gzipped over 0.40.0's 496750 / 140056 (minified in the bundle: agent.ts about 14.0 KB with its motion CSS, stack-live.ts 3.3 KB, objects.ts 1.0 KB, the rest in paint, mount, model and the element)",
+ "at": "0.42.0",
+ "min": 525730,
+ "gzip": 150988
 }

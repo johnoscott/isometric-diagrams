@@ -253,3 +253,44 @@ test('a stack opened all and drawers: no station under another floor\'s slab, ev
     }
   }, '1100,1200', { html: `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} svg{width:1100px;display:block}</style></head><body><div data-opening="${opening}">${renderStackSvg(FOUR, { theme: THEME, opening, open: true })}</div><script type="module" src="page.js"></script></body></html>`, csp: null });
 });
+
+// (0.42.0) Members drawn as agents, exported: an export can't reorder, so an agent whose floor slides out in front of the floors
+// above is painted a second time after them; while the floor is out that copy shows (and is on top of the slab above), the first
+// copy hidden; back in, the other way round; and each copy moves with its floor. Mid-slide too: never both, never neither.
+test('the stack of agents exported: while a floor is out its agents are on top of the slab above, back in they are under it; one copy at a time', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const { renderStackAnimatedSvg, stackFromSpaces } = await import('../src/iso-systems/stack/index.ts');
+  const { readFileSync } = await import('node:fs');
+  const F = JSON.parse(readFileSync(new URL('./fixtures/stack/studio.facts.json', import.meta.url), 'utf8'));
+  const THEME = readFileSync(new URL('../themes/default.yaml', import.meta.url), 'utf8');
+  const { model } = stackFromSpaces(F.group, F.spaces, { words: { emptyDesk: 'desk · empty' }, agents: {} });
+  const { svg, duration } = renderStackAnimatedSvg(model, { theme: THEME, opening: 'one', cycle: ['town'] });
+  const js = new TextEncoder().encode('document.title = "ready"; window.__none = {};');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} svg{width:1000px;display:block}</style></head><body>${svg}<script type="module" src="page.js"></script></body></html>`;
+  await drivePage(chrome!, js, '__none', async ({ ev, until }) => {
+    await until(`document.title === 'ready'`, 'the page');
+    const r = await ev<{ both: number; neither: number; outTop: boolean; inUnder: boolean; outAt: number; calm: boolean; n: number }>(`
+      const anims = document.getAnimations(), at = t => { for (const a of anims) { a.pause(); a.currentTime = t; } };
+      const first = document.querySelector('[data-agent="town--mayor"] > g'), late = document.querySelector('[data-late="town--mayor"] > g');
+      const op = e => Number(getComputedStyle(e).opacity), plate = document.querySelector('[data-item="town"][data-part="block"]');
+      const x0 = plate.getBoundingClientRect().left;
+      let both = 0, neither = 0, outAt = -1, outTop = false, inUnder = false;
+      const onTop = () => { const b = (op(late) > 0.5 ? late : first).querySelector('[data-part="body"]').getBoundingClientRect();
+        for (let y = b.top + 2; y < b.bottom - 2; y += 3) for (let x = b.left + 2; x < b.right - 2; x += 3) { const hits = document.elementsFromPoint(x, y), me = hits.findIndex(e => e.closest('[data-agent="town--mayor"],[data-late="town--mayor"]')), slab = hits.findIndex(e => e.closest('[data-item="switch"]')); if (me >= 0 && slab >= 0) return me < slab; }
+        return undefined; };
+      for (let t = 0; t < ${duration}; t += 80) {
+        at(t); const a = op(first), b = op(late);
+        if (a > 0.5 && b > 0.5) both++; if (a < 0.5 && b < 0.5) neither++;
+        const out = plate.getBoundingClientRect().left - x0 < -150;
+        if (out && outAt < 0) { outAt = t; }
+        if (out && b > 0.5 && onTop() === true) outTop = true;
+      }
+      at(0); inUnder = op(first) > 0.5 && op(late) < 0.5;
+      return { both, neither, outTop, inUnder, outAt, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, n: anims.length };`);
+    assert.equal(r.both, 0, 'never both copies'); assert.equal(r.neither, 0, 'never neither');
+    assert.ok(r.inUnder, 'in: the first copy, with its floor');
+    // (under reduced motion nothing plays: it rests closed, the first copies showing)
+    if (r.calm) { assert.equal(r.n, 0, 'reduced motion: nothing plays'); return; }
+    assert.ok(r.outAt > 0, 'the floor comes out');
+    assert.ok(r.outTop, 'out: on top of the slab above');
+  }, '1100,1000', { html, csp: null });
+});

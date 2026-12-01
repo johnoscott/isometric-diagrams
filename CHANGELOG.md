@@ -2,6 +2,19 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.42.0 — a group's objects and statuses; members drawn as agents; painted back to front; `el.set()`
+
+- An object model over stack/1: `stackFromSpaces(group, spaces, o)` builds a group's model and its objects (kinds, ids from
+  the host's files) from plain facts; statuses (state, activity, drift) give one of nine looks; `applyStatuses` puts a group's
+  live state (a flat map by id) on the model.
+- With `model.agents`, members are drawn as agents: a floating body (sphere, cone, dome or geodesic, in the host's colour),
+  eyes that say its state, a headset with its chat light, a screen behind it, and a mark on the floor under it. Marks come only
+  from `registerAgentMarks`. A model without `agents` draws as before.
+- Agents are painted back to front by their station's ground, so a floor drawn out in front of the floors above has its agents
+  over their slabs: in a still, live while floors move (never popping back), and in an export.
+- `<isometric-diagram>`: `el.objects` and `el.set({ id: status })` change only what changes, in place; a new `open` moves the
+  floors in place; an agent turns to the viewer when pointed at.
+
 ## 0.41.0 — a host's picture in `<isometric-diagram>`; names readable in both themes
 
 - `el.picture = { svg, css? }` shows a host's own SVG with the element's fit, zoom, pan and Enlarge, under a CSP that takes
