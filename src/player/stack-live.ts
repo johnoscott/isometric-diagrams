@@ -56,6 +56,12 @@ export function repose(root: Element, shown: StackShown, open: string | true | u
   applyPose(root, shown.geo, shown.opening, to, reduced() || !animate ? undefined : from, move);
   followAgents(root, shown.geo);
   floorButtons(root, shown);
+  refitAfterMove(root, shown, animate ? move : 0);
+}
+/** (0.45.0) the labels fitted again once the floors have moved (which show, and where they meet, changes with the pose) */
+function refitAfterMove(root: Element, shown: StackShown, move: number): void {
+  if (reduced() || !move) { fitLabels(root); return; }
+  setTimeout(() => { if (root.isConnected) fitLabels(root); }, move + 180 * shown.geo.floors.length + 50);
 }
 /** text as nodes, its data-iso-style put on as CSSOM */
 function nodes(text: string): Element[] {
@@ -87,6 +93,7 @@ export function patchStatuses(root: Element, shown: StackShown, next: StackModel
     (was as SVGElement).animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => was.remove();
   }
   shown.model = next; shown.text = text;
+  fitLabels(root);   // (0.45.0: a label swapped in is fitted too)
 }
 
 /** (0.43.0) A new opening, in place: the drawing's contents swapped for the new opening's (its slot shells and frame), and the
@@ -103,6 +110,7 @@ export function reopen(root: Element, shown: StackShown, model: StackModel, open
   applyPose(root, shown.geo, opening, shown.pose, animate && !reduced() ? from : undefined, move);
   followAgents(root, shown.geo);
   floorButtons(root, shown);
+  refitAfterMove(root, shown, animate ? move : 0);
 }
 
 /** an agent turning: toward the viewer (true) or back to where it faces (false), 0.7 s; a cut under reduced motion */
@@ -131,4 +139,54 @@ export function turnAgent(root: Element, shown: StackShown, id: string, toward: 
     else if (toward) turning.set(g, { raf: 0, yaw: to, toward }); else turning.delete(g);
   };
   turning.set(g, { raf: requestAnimationFrame(step), yaw: from, toward });
+}
+
+// ---- (0.45.0) the stack's words, readable at any fit: names at least LABEL_MIN.name CSS px on screen, the words under them (a
+//      port, an empty desk's) at least LABEL_MIN.sub; each grown from its foot, so a name stays over its agent; one grown into
+//      another moved up clear of it, the front ones first. Again whenever the drawing's size or view changes (a resize, the
+//      reader's zoom, a show's camera) ----
+export const LABEL_MIN = { name: 11, sub: 10 };
+/** each label sized for the scale the drawing is shown at now (and, grown, kept off the others) */
+export function fitLabels(root: Element): void {
+  const ctm = (root as SVGGraphicsElement).getScreenCTM?.(); if (!ctm) return;
+  const k = Math.hypot(ctm.a, ctm.b); if (!(k > 0)) return;
+  const items: { g: SVGGElement; f: number; x: number; yb: number; seen: boolean }[] = [];
+  for (const g of Array.from(root.querySelectorAll<SVGGElement>('.g-labels [data-part="label"] > g'))) {
+    const texts = Array.from(g.querySelectorAll<SVGTextElement>(':scope > text')); if (!texts.length) continue;
+    let f = 1;
+    for (const t of texts) { const fs = parseFloat(t.getAttribute('font-size') ?? '') || 13; f = Math.max(f, (t.classList.contains('sub') ? LABEL_MIN.sub : LABEL_MIN.name) / (fs * k)); }
+    const last = texts[texts.length - 1], x = parseFloat(texts[0].getAttribute('x') ?? '0'), yb = parseFloat(last.getAttribute('y') ?? '0') + 3;
+    const lab = g.closest('[class*="st-lab"]'), seen = !lab || parseFloat(getComputedStyle(lab).opacity) > 0.5;
+    items.push({ g, f, x, yb, seen });
+  }
+  const put = (it: (typeof items)[number], dy: number) => {
+    const t = it.f > 1.001 || dy ? `translate(0 ${dy.toFixed(1)}) translate(${it.x} ${it.yb}) scale(${it.f.toFixed(3)}) translate(${-it.x} ${-it.yb})` : '';
+    if ((it.g.getAttribute('transform') ?? '') !== t) { if (t) it.g.setAttribute('transform', t); else it.g.removeAttribute('transform'); }
+  };
+  // the front ones (lower on screen) first, names before other words; a grown one that meets one placed is moved up, clear of it
+  const placed: DOMRect[] = [];
+  // (the agents' names and an empty desk's words placed before the others: a resource's label gives way, a name stays over its agent)
+  const agent = (it: (typeof items)[number]) => { const id = it.g.getAttribute('data-id'); return id && (id.endsWith('-desk') || root.querySelector(`[data-agent="${CSS.escape(id)}"]`)) ? 0 : 1; };
+  const shown = items.filter(it => it.seen).map(it => { put(it, 0); return { it, r: it.g.getBoundingClientRect(), a: agent(it) }; }).sort((p, q) => p.a - q.a || q.r.bottom - p.r.bottom);
+  for (const { it } of shown) {
+    let dy = 0, r = it.g.getBoundingClientRect();
+    for (let n = 0; n < 6 && it.f > 1.001; n++) {
+      const hit = placed.find(p => r.left < p.right - 1 && r.right > p.left + 1 && r.top < p.bottom - 1 && r.bottom > p.top + 1); if (!hit) break;
+      dy -= (r.bottom - hit.top + 2) / k; put(it, dy); r = it.g.getBoundingClientRect();
+    }
+    placed.push(r);
+  }
+  for (const it of items) if (!it.seen) put(it, 0);
+}
+const watched = new WeakSet<Element>();
+/** a drawing's labels fitted now, and again (on the next frame) whenever its size or its view changes; once per drawing */
+export function keepLabelsReadable(root: Element): void {
+  if (watched.has(root)) return;   // (watched already: what changes it is seen; a change in place fits its own)
+  watched.add(root);
+  fitLabels(root);
+  if (typeof ResizeObserver !== 'function') return;
+  let due = 0;
+  const later = () => { if (!due) due = requestAnimationFrame(() => { due = 0; if (root.isConnected) fitLabels(root); }); };
+  new ResizeObserver(later).observe(root);
+  new MutationObserver(later).observe(root, { attributes: true, attributeFilter: ['viewBox'] });
 }

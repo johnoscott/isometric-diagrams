@@ -109,6 +109,13 @@ test('the package\'s tarball holds the bundles, their declarations, the assets, 
   assert.deepEqual(paths.filter(p => !allowed(p)), []);
   for (const f of PACKAGE_FILES) assert.ok(paths.some(p => (f.endsWith('/') ? p.startsWith(f) : p === f)), f);
   assert.ok(!paths.some(p => p.endsWith('.map') || p.includes('meta')), 'no source maps or metafiles');
+  // (0.45.0) the element's stack part beside it, at the top of the package, where the element imports it from
+  assert.ok(paths.includes('isometric-diagram.js') && paths.includes('isometric-stack.js'), 'isometric-stack.js packed beside isometric-diagram.js');
+  // ... by a literal relative specifier, the only dynamic import in it, and no URL computed from import.meta.url: a host that
+  // vendors the package as a tree (its files under other names, its paths kept) keeps the import working
+  const el = readFileSync(join(OUT, 'isometric-diagram.js'), 'utf8');
+  assert.deepEqual(el.match(/\bimport\s*\([^)]*\)/g), ['import("./isometric-stack.js")'], 'the element imports it from beside itself, by a literal relative specifier');
+  assert.ok(!el.includes('import.meta'), 'no URL computed from import.meta');
 });
 
 // 0.9.0 (D(b)): the package carries no one else's marks. Packed for real, every file of the tarball is read: no brand
@@ -384,10 +391,101 @@ test('/transport and /player (0.16.0): the transport alone; <isometric-diagram>,
   assert.deepEqual(src.filter(i => !/^src\/(iso-core|iso-objects|iso-viewer|iso-systems|player)\//.test(i)), []);
   console.log(`# isometric-diagram.js: ${b.bytes} bytes, ${b.gzip} gzipped`);
   // (0.22.0) and within 3% of what is recorded (test/baseline/player-size.json, re-recorded only on review)
-  const want = JSON.parse(readFileSync(new URL('./baseline/player-size.json', import.meta.url), 'utf8')) as { min: number; gzip: number };
+  const want = JSON.parse(readFileSync(new URL('./baseline/player-size.json', import.meta.url), 'utf8')) as { min: number; gzip: number; stack: { min: number; gzip: number } };
   assert.deepEqual([b.bytes <= want.min * 1.03, b.gzip <= want.gzip * 1.03], [true, true], `isometric-diagram.js: ${b.bytes} bytes (recorded ${want.min}), ${b.gzip} gzipped (recorded ${want.gzip}): over 3%`);
+  // (0.45.0) its stack part, isometric-stack.js, the same way
+  console.log(`# isometric-stack.js: ${b.stack.bytes} bytes, ${b.stack.gzip} gzipped`);
+  assert.deepEqual([b.stack.bytes <= want.stack.min * 1.03, b.stack.gzip <= want.stack.gzip * 1.03], [true, true], `isometric-stack.js: ${b.stack.bytes} bytes (recorded ${want.stack.min}), ${b.stack.gzip} gzipped (recorded ${want.stack.gzip}): over 3%`);
   const P = await import(pathToFileURL(join(OUT, 'isometric-diagram.js')).href), T = await import(pathToFileURL(join(OUT, 'js/iso-viewer/transport.js')).href);
   assert.deepEqual([typeof P.IsometricDiagram, typeof P.mountPlayer, typeof P.PLAY_CSS, typeof T.transport], ['function', 'function', 'string', 'function']);
+});
+
+// (0.45.0) the element's stack part is the second file beside it: a page of text never fetches it; a page that sets a stack
+// fetches it once, draws with the element's own engine (one set of a host's marks), under a CSP of 'self'
+test('isometric-diagram.js loads isometric-stack.js only when a stack is set, and draws it with its own engine: in Chrome, under a strict CSP (0.45.0)', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const { playerIso } = await import('../scripts/build-iso.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'iso-split-')), b = await playerIso(dir);
+  assert.deepEqual(Object.keys(b.stack.metafile.inputs).filter(i => /^src\/(iso-systems\/(compile|validate|catalog)|iso-objects|iso-viewer)/.test(i)), [], 'no engine in the stack part: the element gives it');
+  // (but the agent marks' check, agent-marks.ts: the element's registerAgentMarks checks a mark before the part has loaded)
+  assert.deepEqual(Object.keys(b.metafile.inputs).filter(i => /^src\/(iso-systems\/stack|player\/stack-)/.test(i)), ['src/iso-systems/stack/agent-marks.ts'], 'no stack code in the element');
+  const model = readFileSync(new URL('./fixtures/stack/neutral.stack.json', import.meta.url), 'utf8');
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>split</title></head><body><isometric-diagram id="text" mode="light"><script type="text/yaml">isodiag: 1\nscenes:\n  - id: s\n    title: S\n    nodes: [{ id: a }]\n</script></isometric-diagram><isometric-diagram id="stack" mode="light" style="height:400px"></isometric-diagram><script type="module" src="t.js"></script><script type="module" src="page.js"></script></body></html>';
+  const t = "window.__t = { errors: [] }; addEventListener('error', e => __t.errors.push(e.message)); addEventListener('unhandledrejection', e => __t.errors.push(String(e.reason))); addEventListener('securitypolicyviolation', e => __t.errors.push('CSP ' + e.violatedDirective));";
+  await drivePage(chrome!, readFileSync(join(dir, 'isometric-diagram.js')), '__t', async ({ ev, until }) => {
+    await until('document.getElementById("text")?.shadowRoot?.childElementCount', 'the text read');
+    assert.equal(await ev('return document.getElementById("text").shadowRoot.querySelector(".iso-play-problem")?.textContent ?? ""'), '');
+    await until('document.getElementById("text")?.shadowRoot?.querySelector(".iso-play-stage svg")', 'the text drawn');
+    const fetched = () => ev<string[]>('return performance.getEntriesByType("resource").map(e => new URL(e.name).pathname)');
+    assert.ok(!(await fetched()).includes('/isometric-stack.js'), 'a page of text: no stack part fetched');
+    // a stack, and statuses set before its part has loaded: kept, and applied once it has
+    await ev(`const el = document.getElementById('stack'); el.stack = ${model}; el.set({ [el.stack.floors[0].resources[0].id]: 'Failed' }); return 0`);
+    await until('document.getElementById("stack").shadowRoot?.querySelector(".iso-play-stage svg [data-floor]")', 'the stack drawn');
+    assert.equal((await fetched()).filter(f => f === '/isometric-stack.js').length, 1, 'fetched once');
+    assert.equal(await ev('return document.getElementById("stack").stack.floors[0].resources[0].state'), 'Failed', 'a status set before the part loaded, applied once it had');
+    // a second stack element: the part loaded already, drawn at once
+    const n = await ev<number>(`const e2 = document.createElement('isometric-diagram'); e2.setAttribute('mode', 'dark'); document.body.append(e2); e2.stack = ${model}; await new Promise(r => setTimeout(r, 300)); return e2.shadowRoot.querySelectorAll('.iso-play-stage svg [data-floor]').length`);
+    assert.ok(n > 0, 'a second element draws its stack');
+    assert.equal((await fetched()).filter(f => f === '/isometric-stack.js').length, 1, 'still fetched once');
+    assert.deepEqual(await ev('return __t.errors'), []);
+  }, '1100,900', { html, csp: "default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'", files: { 'isometric-stack.js': readFileSync(join(dir, 'isometric-stack.js')), 't.js': t } });
+});
+
+// (0.45.0) a host that vendors the element without its stack part (or a page offline): the element says so in words, never a
+// blank page; set again once the file is there, it loads it and draws
+test('isometric-stack.js missing: the element says so (isometric-error), and a later el.stack loads it and draws: in Chrome (0.45.0)', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const { playerIso } = await import('../scripts/build-iso.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'iso-split-')); await playerIso(dir);
+  const model = readFileSync(new URL('./fixtures/stack/neutral.stack.json', import.meta.url), 'utf8');
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>missing</title></head><body><isometric-diagram id="stack" mode="light" style="height:400px"></isometric-diagram><script type="module" src="t.js"></script><script type="module" src="page.js"></script></body></html>';
+  const t = "window.__t = { said: [] }; addEventListener('isometric-error', e => __t.said.push(e.detail), true);";
+  const files: Record<string, Uint8Array | string> = { 't.js': t };
+  await drivePage(chrome!, readFileSync(join(dir, 'isometric-diagram.js')), '__t', async ({ ev, until }) => {
+    await until('customElements.get("isometric-diagram")', 'the element defined');
+    await ev(`document.getElementById('stack').stack = ${model}; return 0`);
+    await until('/isometric-stack/.test(document.getElementById("stack").shadowRoot?.querySelector(".iso-play-problem")?.textContent ?? "")', 'the fault said');
+    const said = await ev<string>('return document.getElementById("stack").shadowRoot.querySelector(".iso-play-problem").textContent');
+    assert.match(said, /isometric-stack\.js/, 'it names the file');
+    assert.equal((await ev<string[]>('return __t.said')).filter(x => /isometric-stack/.test(x)).length, 1, 'isometric-error, once');
+    // the file put in place; the stack set again: loaded, drawn
+    files['isometric-stack.js'] = readFileSync(join(dir, 'isometric-stack.js'));
+    await ev(`const el = document.getElementById('stack'); el.stack = ${model}; return 0`);
+    await until('document.getElementById("stack").shadowRoot?.querySelector(".iso-play-stage svg [data-floor]")', 'the stack drawn on a later set');
+    assert.equal(await ev('return document.getElementById("stack").shadowRoot.querySelector(".iso-play-problem")'), null);
+  }, '1100,900', { html, csp: "default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'", files });
+});
+
+// (0.45.0) a host that loads only isometric-diagram.js registers its agent marks with it: before its stack part has loaded (kept
+// in the element and given to it), and after a stack has drawn (drawn again with them)
+test('registerAgentMarks from isometric-diagram.js: registered before the stack part loads, the mark is drawn; registered again after, the stack is redrawn with it; a whole <svg> refused (0.45.0)', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const { playerIso } = await import('../scripts/build-iso.ts');
+  const { stackFromSpaces } = await import('../src/iso-systems/stack/index.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'iso-split-')); await playerIso(dir);
+  const f = JSON.parse(readFileSync(new URL('./fixtures/stack/studio.facts.json', import.meta.url), 'utf8'));
+  const { model } = stackFromSpaces(f.group, f.spaces, { words: { emptyDesk: '-' }, agents: {}, wear: () => ({ shape: 'sphere', mark: 'acme' }) });
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>marks</title></head><body><isometric-diagram id="stack" mode="light" style="height:500px"></isometric-diagram><script type="module" src="t.js"></script></body></html>';
+  // the page's own module: it imports only the element's file
+  const t = "import { registerAgentMarks } from './page.js'; window.__t = { errors: [], reg: registerAgentMarks }; addEventListener('error', e => __t.errors.push(e.message));";
+  await drivePage(chrome!, readFileSync(join(dir, 'isometric-diagram.js')), '__t', async ({ ev, until }) => {
+    await until('window.__t && customElements.get("isometric-diagram")', 'the element defined');
+    const before = await ev<boolean>('return performance.getEntriesByType("resource").some(e => e.name.endsWith("/isometric-stack.js"))');
+    assert.equal(before, false, 'nothing of the stack part loaded yet');
+    await ev(`__t.reg({ acme: { light: '<rect x="3" y="3" width="18" height="18" fill="#ff00aa" data-acme="one"/>', dark: '<rect x="3" y="3" width="18" height="18" fill="#ffaaee" data-acme="one-dark"/>' } }); document.getElementById('stack').stack = ${JSON.stringify(model)}; return 0`);
+    const mark = 'document.getElementById("stack").shadowRoot?.querySelectorAll(".iso-play-stage svg [data-acme=\\"WHICH\\"]").length';
+    await until(mark.replace('WHICH', 'one'), 'the mark registered before the part loaded, drawn');
+    const n = await ev<number>(`return ${mark.replace('WHICH', 'one')}`);
+    assert.equal(n, 10, 'on each of the ten agents');
+    // registered again after the draw: drawn anew with it
+    await ev(`__t.reg({ acme: '<circle cx="12" cy="12" r="9" fill="#00aaff" data-acme="two"/>' }); return 0`);
+    await until(mark.replace('WHICH', 'two'), 'the stack redrawn with the new mark');
+    assert.equal(await ev<number>(`return ${mark.replace('WHICH', 'one')}`), 0, 'the old mark gone');
+    // dark mode: the dark variant (the new mark has none: its light one)
+    await ev(`__t.reg({ acme: { light: '<rect width="24" height="24" data-acme="three"/>', dark: '<rect width="24" height="24" data-acme="three-dark"/>' } }); document.getElementById('stack').setAttribute('mode', 'dark'); return 0`);
+    await until(mark.replace('WHICH', 'three-dark'), 'dark mode: the dark variant');
+    // a whole <svg>: refused, saying why
+    const said = await ev<string>(`try { __t.reg({ wide: '<svg viewBox="0 0 48 48"><rect width="48" height="48"/></svg>' }); return ''; } catch (e) { return e.message; }`);
+    assert.match(said, /is a whole <svg>: give what goes inside it, drawn in a 24 × 24 box/);
+    assert.deepEqual(await ev('return __t.errors'), []);
+  }, '1100,900', { html, csp: "default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'", files: { 'isometric-stack.js': readFileSync(join(dir, 'isometric-stack.js')), 't.js': t } });
 });
 
 // 0.12.2: a fresh TypeScript host with nothing but the package: an import of every subpath type-checks, strict, under

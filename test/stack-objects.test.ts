@@ -90,6 +90,17 @@ test('members drawn as agents: no rings, no glyphs; each its eyes, screen, heads
   const a = renderStackSvg(worn, { theme: THEME }), b = renderStackSvg(worn, { theme: THEME, mode: 'dark' });
   assert.match(a, /fill="#123456"/); assert.match(b, /fill="#abcdef"/);
   assert.match(a, /id="sq-[^"]+"/, 'a mark\'s ids made unique for its use');
+  // (0.45.0) a mark is the inside of a 24 × 24 box: a whole <svg> (any viewBox), a script, a bad name or no markup is refused,
+  // saying why, and none of the marks given is registered
+  const refused = (marks: Record<string, unknown>) => { try { registerAgentMarks(marks as never); return ''; } catch (e) { return (e as Error).message; } };
+  assert.match(refused({ big: '<svg viewBox="0 0 48 48"><rect width="48" height="48"/></svg>' }), /"big" \(light\) is a whole <svg>: give what goes inside it, drawn in a 24 × 24 box/);
+  assert.match(refused({ ok2: '<circle r="3"/>', twice: { light: '<rect/>', dark: '<svg><rect/></svg>' } }), /"twice" \(dark\) is a whole <svg>/);
+  assert.match(refused({ x: '<g onload="alert(1)"/>' }), /a script, an event handler or foreign content/);
+  assert.match(refused({ '9bad': '<rect/>' }), /not a mark's name/);
+  assert.match(refused({ empty: ' ' }), /"empty" \(light\) is empty/);
+  assert.match(refused({ odd: { dark: '<rect/>' } }), /is markup, or \{ light: markup, dark\?: markup \}/);
+  const unworn = structuredClone(worn) as StackModel; unworn.floors[0].members![0].agent = { shape: 'sphere', mark: 'ok2' };
+  assert.ok(!renderStackSvg(unworn, { theme: THEME }).includes('<circle r="3"/>'), 'one refused: none of them registered');
   // stack/1 drawn as before when it asks for no agents
   const old = renderStackSvg(applyStatuses(studio(false).model, objects, {}), { theme: THEME });
   assert.ok(!/data-agent=/.test(old) && /data-ring=/.test(old));

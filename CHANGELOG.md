@@ -2,6 +2,15 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.45.0 — the stack's part loads when it is needed
+
+- `isometric-diagram.js` is about 9% smaller: the stack's part (`el.stack`, `el.set`, `el.show`) is a second file beside it,
+  `isometric-stack.js`, imported from the same place the first time a stack is drawn. Serve (or copy) the two side by side:
+  without it the element says so in its place and raises `isometric-error`; a later `el.stack` tries again.
+- `registerAgentMarks` is exported by `isometric-diagram.js` too; a mark is the inside of a 24 × 24 box (a whole `<svg>` is
+  refused, saying why).
+- A stack's names and words stay readable at any fit (names at least 11 px on screen, the words under them 10), kept apart.
+
 ## 0.44.0 — select, and click to open or close
 
 - In `<isometric-diagram>`, a click on an agent or a floor raises `select` (`{ id, kind, modelId }`); a floor clicked opens or

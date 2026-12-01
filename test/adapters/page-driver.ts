@@ -49,16 +49,21 @@ export async function launch(chrome: string, size: string): Promise<{ proc: Chil
   throw new Error('Chrome gave no DevTools port, three times');
 }
 
-/** page: index.html of its own (default: one that loads page.js), and its CSP (null: none). (0.22.0) limitMs: how long any one call
+/** page: index.html of its own (default: one that loads page.js), more files beside it (files), and its CSP (null: none). (0.22.0) limitMs: how long any one call
  *  to the page may take (default a minute); past it Chrome is closed and the call fails, naming what it waited for, so a page that
  *  never answers is a red with a name, never a run that doesn't end */
 /** (0.35.0) how long each call that opens the page may take before that Chrome counts as dead (then one more is started) */
 const OPEN_MS = 20_000;
-export async function drivePage(chrome: string, js: Uint8Array, handle: string, run: (d: Driver) => Promise<void>, size = '1280,860', page: { html?: string; csp?: string | null; limitMs?: number; stallFirstForTest?: 'kill' | 'stop'; openMs?: number } = {}): Promise<void> {
+export async function drivePage(chrome: string, js: Uint8Array, handle: string, run: (d: Driver) => Promise<void>, size = '1280,860', page: { html?: string; csp?: string | null; limitMs?: number; stallFirstForTest?: 'kill' | 'stop'; openMs?: number; files?: Record<string, Uint8Array | string> } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'adapter-page-'));
   writeFileSync(join(dir, 'page.js'), js);
+  // (0.45.0) more files beside it (a script's second file, which it imports), served as the map has them at each request: a
+  // test may add one later, or take one away
+  const files = page.files ?? {};
   writeFileSync(join(dir, 'index.html'), page.html ?? '<!doctype html><html><head><meta charset="utf-8"><title>page</title></head><body style="margin:0"><div id="app" style="height:100vh"></div><script type="module" src="page.js"></script></body></html>');
   const server = createServer((req, res) => {
+    const name = new URL(req.url!, 'http://x').pathname.slice(1);
+    if (Object.hasOwn(files, name)) { res.writeHead(200, { 'content-type': name.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8', ...(page.csp === null ? {} : { 'content-security-policy': page.csp ?? CSP }) }); res.end(files[name]); return; }
     const f = resolve(dir, '.' + new URL(req.url!, 'http://x').pathname);
     if (!f.startsWith(dir + sep) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'content-type': extname(f) === '.js' ? 'text/javascript' : 'text/html; charset=utf-8', ...(page.csp === null ? {} : { 'content-security-policy': page.csp ?? CSP }) });

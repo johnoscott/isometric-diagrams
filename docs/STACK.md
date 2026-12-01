@@ -92,6 +92,11 @@ itself. It is the drawing before the stack is painted: no floor names, badges or
 reader's zoom and pan, give the model to `<isometric-diagram>` (0.40.0): `el.stack = model`, with `opening` and `open`
 attributes (docs/MOTION.md). `stackCssom(model, options)` is what it uses: `renderStackSvg`'s picture with no style element
 and no style attributes, and `style(svgElement)` to put them and the pose on as CSSOM, for a page whose CSP takes no inline style.
+(0.45.0) In the element a stack's words stay readable at any fit: the names at least 11 CSS px on screen and the words under
+them (a resource's port, an empty desk's) at least 10, each grown from its foot (a name stays over its agent), fitted again on
+every resize, zoom or camera move; grown words that meet are moved up clear of each other, the agents' names and an empty desk's
+words first. (The floors' lettering is not resized: at a very small fit it is small too.) (0.45.0) The element's stack part is a second file in the package, `isometric-stack.js`, beside `isometric-diagram.js`: the element
+imports it the first time a stack is drawn, so serve the two side by side. Statuses set before it has loaded are applied once it has.
 
 ## Live
 
@@ -162,8 +167,16 @@ behind it on the plinth, and a mark on the floor under it. No rings and no glyph
   down).
 - **The mark** (`agents.mark`): `floor` (the default: drawn flat on the plinth under the agent, as if projected from above,
   kept to the plinth), `screen` (its bottom right), `both`, `none`. `member.agent.mark` names a mark **the host registered**:
-  `registerAgentMarks({ house: '<svg markup in a 24 × 24 box>' })`, or `{ light, dark }` where its inks need a dark-mode
-  variant. Without one, the engine's plain mark (a ring and a dot).
+  `registerAgentMarks({ house: markup })`, or `{ house: { light: markup, dark: markup } }` where its inks need a dark-mode
+  variant (dark mode draws `dark`, else `light`). Without one, the engine's plain mark (a ring and a dot). **The markup is what
+  goes inside a 24 × 24 box**, as inside an icon's `<svg viewBox="0 0 24 24">`, not the `<svg>` itself: for example
+  `'<rect x="3" y="3" width="18" height="18" rx="4" fill="#3b6fe0"/>'`. An icon drawn in another box goes in a
+  `<g transform="scale(…)">` to 24 × 24 (a 48 × 48 one: `scale(.5)`). (0.45.0) A whole `<svg>` (any `viewBox`), a script, an
+  event handler or foreign content, a name that isn't one (letters, digits, `-`, `_`, starting with a letter) or empty markup
+  is refused with an error that says which mark and why, and none of that call's marks is registered. Ids, gradients and masks
+  in a mark are made unique for each use. A name registered again is replaced. `<isometric-diagram>`'s script exports it too
+  (`import { registerAgentMarks } from './isometric-diagram.js'`): register there when the page loads only the element; marks
+  registered before its stack part has loaded are kept and given to it, and a stack already drawn is drawn again with them.
 - **Size and float**: `agents.size` (default 1.25) and `agents.float` (grid units over the plinth, default 1.25); the shadow
   smaller and fainter the higher it floats. A member's name stands over its agent.
 - **Colours** are CSS custom properties a host may set: `--stack-agent-headset`, `-headset-edge`, `-headset-cushion`,

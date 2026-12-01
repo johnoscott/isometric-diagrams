@@ -958,3 +958,37 @@ test('a show in the element (0.44.0): a click pauses it; a floor clicked opens i
   const back = await d.ev<boolean>(`${S42} el.transport.play(); await tick(200); el.transport.pause(); return Math.abs(new DOMMatrix(getComputedStyle(svg().querySelector('.g-blocks > .st-f2')).transform).e) < 1 || svg().querySelector('.g-blocks > .st-f2').getAnimations().length > 0;`);
   assert.equal(back, true, 'played again: the step\'s own state (closed) comes back');
 }));
+
+// ---------- 0.45.0: the stack's words readable at any fit: names at least 11 px, the words under them at least 10, kept apart ----------
+const DESKS = await (async () => {
+  const { stackFromSpaces } = await import('../src/iso-systems/stack/index.ts');
+  const f = JSON.parse(read('test/fixtures/stack/studio.facts.json'));
+  f.spaces[2].agents = f.spaces[2].agents.filter((a: { role?: string }) => a.role !== 'manager');   // (switch: an empty desk, with words under it)
+  return stackFromSpaces(f.group, f.spaces, { words: { emptyDesk: 'manager\'s desk · empty', emptyDeskSub: 'reports to gm' }, agents: {} });
+})();
+test('a stack\'s words at a large fit (0.45.0): names at least 11 px and the words under them at least 10 on screen, each over its thing, none on another; the box larger, fitted again', opts, page(`<isometric-diagram mode="light" opening="all" open></isometric-diagram>`, async d => {
+  await d.ev(`${S42} el.style.width = '420px'; el.style.height = '300px'; el.objects = ${JSON.stringify(DESKS.objects)}; el.stack = ${JSON.stringify(DESKS.model)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .g-labels text')`, 'drawn');
+  await d.ev('await tick(1800);');   // (every floor out, then fitted again)
+  const measure = `const k = s => { const m = s.getScreenCTM(); return Math.hypot(m.a, m.b); };
+    const seen = [...svg().querySelectorAll('.g-labels [data-part="label"] > g')].filter(g => { const l = g.closest('[class*="st-lab"]'); return !l || +getComputedStyle(l).opacity > 0.5; });
+    const texts = seen.flatMap(g => [...g.querySelectorAll(':scope > text')].map(t => ({ sub: t.classList.contains('sub'), px: parseFloat(t.getAttribute('font-size')) * k(t), text: t.textContent })));
+    const boxes = seen.map(g => g.getBoundingClientRect()), hit = [];
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, j) => { if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) hit.push(seen[i].getAttribute('data-id') + '/' + seen[i + 1 + j].getAttribute('data-id')); }));
+    return { scale: k(svg()), names: Math.min(...texts.filter(t => !t.sub).map(t => t.px)), subs: Math.min(...texts.filter(t => t.sub).map(t => t.px)), n: texts.length, desk: texts.some(t => t.text === 'reports to gm'), hit };`;
+  const small = await d.ev<{ scale: number; names: number; subs: number; n: number; desk: boolean; hit: string[] }>(`${S42} ${measure}`);
+  assert.ok(13 * small.scale < 10, `drawn small: a name as drawn would be ${(13 * small.scale).toFixed(1)} px`);
+  assert.ok(small.desk && small.n >= 14, `${small.n} words seen, the empty desk's among them`);
+  assert.ok(small.names >= 10.9, `names ${small.names.toFixed(1)} px`); assert.ok(small.subs >= 9.9, `under them ${small.subs.toFixed(1)} px`);
+  assert.deepEqual(small.hit, [], 'none on another');
+  // a name still over its agent: its foot over the agent's middle, above its top
+  const over = await d.ev<{ dx: number; above: boolean }>(`${S42} const g = svg().querySelector('.g-labels [data-id="engine--kit"]').getBoundingClientRect(), a = svg().querySelector('[data-agent="engine--kit"] [data-part="body"]').getBoundingClientRect();
+    return { dx: Math.abs((g.left + g.right) / 2 - (a.left + a.right) / 2), above: g.bottom <= a.top + 4 };`);
+  assert.ok(over.dx < 6 && over.above, `kit's name over kit (${JSON.stringify(over)})`);
+  // the box taller: drawn larger; the words at least as they were drawn, fitted again without a redraw
+  const large = await d.ev<{ scale: number; names: number; grown: number }>(`${S42} el.style.width = '1260px'; el.style.height = '840px'; await tick(300); const got = (() => { ${measure} })();
+    return { scale: got.scale, names: got.names, grown: svg().querySelectorAll('.g-labels [data-part="label"] > g[transform*="scale"]').length };`);
+  assert.ok(large.scale > small.scale * 1.2, `larger (${small.scale.toFixed(2)} → ${large.scale.toFixed(2)})`);   // (as far as the window's width lets it)
+  if (13 * large.scale >= 11) assert.equal(large.grown, 0, 'large enough: the words as drawn');
+  assert.ok(large.names >= 10.9);
+}));

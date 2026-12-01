@@ -172,7 +172,15 @@ element, so it runs under `script-src 'self'` alone (123 KB gzipped).
 </isometric-diagram>
 ```
 
-It is in the package as `isometric-diagram.js`, and `import '@johnoscott/isometric-engine/player'` defines it. Write the text in a
+It is in the package as `isometric-diagram.js`, and `import '@johnoscott/isometric-engine/player'` defines it. (0.45.0) Its
+stack's part (`el.stack`, `el.set`, `el.show`: docs/STACK.md) is a second file beside it, `isometric-stack.js`, which it imports
+from the same place the first time a stack is drawn; a page of drawings and pictures never fetches it. Serve the two side by side
+(a CSP of `script-src 'self'` takes both); a host's bundler splits it the same way. The import is the literal relative
+`import('./isometric-stack.js')`, never a URL computed at run time, so a host that vendors the package as a tree (its files
+served under other names, relative paths kept) keeps it working. A host that copies the player into its
+own app copies both, side by side. Without the second file (or offline) the element draws no stack: it says "the stack's part
+did not load (isometric-stack.js, beside isometric-diagram.js)" in its place and raises `isometric-error`; set `el.stack` again
+once the file is there and it is loaded and drawn. Write the text in a
 `<script type="text/yaml">`, or straight in the element with `&` and `<` escaped. It plays the scene's `motion`, or else its `steps`;
 a drawing with neither is drawn, and its file's own `ants:` march (0.19.0; before that only a motion's did).
 
@@ -223,6 +231,8 @@ attributes are put on as CSSOM, so it too runs under `script-src 'self'` alone. 
 
 **Your own marks** (0.18.0): icons and screen faces a drawing names (`deco: [{ icon: ours }]`, `face: ours`). The engine has nobody's. Register them with the element's own script: each
 of the package's bundles keeps its own, so `registerMarks` from another doesn't reach it. Elements already on the page are drawn again, where they were in their motion.
+(0.45.0) An agent's mark on a stack (`member.agent.mark`) is registered with the same script's `registerAgentMarks`
+(docs/STACK.md, "Agents": SVG markup for the inside of a 24 × 24 box, or `{ light, dark }`), before or after a stack is set.
 
 ```js
 import { registerMarks } from './isometric-diagram.js';

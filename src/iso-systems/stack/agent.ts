@@ -8,6 +8,7 @@
 // Pure string work: no DOM. Coordinates are the plinth's: its corner at the origin, its top at z = 0, 3.6 × 3.2 grid units,
 // the engine's isometric projection (34 px a unit). The engine names no program: shapes, colours and marks are the host's.
 
+import { agentMarksOf, type AgentMark } from './agent-marks.ts';
 import { iso } from '../../iso-core/kernel.ts';
 import type { AgentShape, AgentsOptions, Eyes } from './model.ts';
 
@@ -40,10 +41,12 @@ const AMBER = '#f0a020', RED = '#e5484d', OUTLINE = '#16171b';
 
 // ---- marks: the host's, by name (each in a 24 × 24 box), a dark-mode variant if it needs one; else the engine's plain one ----
 const MARKS = new Map<string, { light: string; dark?: string }>();
-/** Marks agents may show (a member's agent.mark), by name: SVG markup drawn in a 24 × 24 box (an icon's viewBox), and,
- *  where its inks need it, a variant for dark mode. The engine ships none but its plain mark. */
-export function registerAgentMarks(marks: Record<string, string | { light: string; dark?: string }>): void {
-  for (const [k, m] of Object.entries(marks)) MARKS.set(k, typeof m === 'string' ? { light: m } : m);
+/** Marks agents may show (a member's agent.mark), by name: SVG markup drawn in a 24 × 24 box (what goes inside an icon's
+ *  <svg viewBox="0 0 24 24">, not the <svg>), and, where its inks need it, a variant for dark mode in the same form. A name
+ *  registered again is replaced. The engine ships none but its plain mark. */
+export function registerAgentMarks(marks: Record<string, AgentMark>): void {
+  // (0.45.0) checked first: inner markup for a 24 × 24 box, never a whole <svg> (agent-marks.ts); one wrong, none registered
+  for (const [k, m] of Object.entries(agentMarksOf(marks))) MARKS.set(k, m);
 }
 /** the engine's plain mark: a ring and a dot, in the theme's ink */
 const PLAIN = (ink: string) => `<circle cx="12" cy="12" r="8.5" fill="none" stroke="${ink}" stroke-width="2.4"/><circle cx="12" cy="12" r="3" fill="${ink}"/>`;
