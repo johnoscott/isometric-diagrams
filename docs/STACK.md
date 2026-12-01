@@ -39,9 +39,12 @@ resources only), `floor` (the default) or `remote` (drawn dashed: it runs elsewh
 desk with `words.emptyDesk`. `members` stand in the front row, a slot each in order: a member added at the end moves no one.
 Nothing stands in the strip along a floor's back edge that the floor above overhangs when it is out (its headroom, 1.4). `problems` is a count, shown as a badge.
 
-A **member**: `{ id, name, sub?, role: 'manager' | 'member', state, mark?, plinth?, kept?, restarting?, resources? }`. Its
+A **member**: `{ id, name, sub?, role: 'manager' | 'member', avatar?, state, mark?, plinth?, kept?, restarting?, resources? }`. Its
 `state` word is drawn as a ring round its avatar in its tone, and a glyph beside it (the state never reads by colour alone).
-`mark` names a mark the host registered (`objects.registerMarks`), worn on the member's badge.
+`avatar` (0.40.1) is what it wears: `orb`, the sphere with eyes, or `session`, the session box at the same size. None said
+is the session box, so the orb is only ever the host's choice: the host knows which program a member runs and gives the
+orb only to the one that wears it. `AVATARS` lists them; `avatarAsset(avatar)` gives the asset. In the still, the export that plays,
+`stackDocument`, `mountStack`, a block (its kiosk too) and `<isometric-diagram>`'s `el.stack`. `mark` names a mark the host registered (`objects.registerMarks`), worn on the member's badge.
 
 A **resource**: `{ id, kind, label, sub?, state? }`; `kind` is `repo`, `worktrees`, `service`, `schedule`, `file` or `store`.
 

@@ -181,6 +181,13 @@
       "member"
      ]
     },
+    "avatar": {
+     "enum": [
+      "orb",
+      "session"
+     ],
+     "description": "(0.40.1) what it wears: the orb, or the session box (the default)"
+    },
     "state": {
      "type": "string",
      "description": "a state word the model's states maps to a tone"

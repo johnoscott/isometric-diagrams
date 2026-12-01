@@ -700,3 +700,28 @@ test('a stack in the element (0.40.0): fitted to the box both ways, short and wi
   const grown = await d.ev<number>(`return document.getElementById('wide').shadowRoot.querySelector('.iso-play-stage svg').getBoundingClientRect().height;`);
   assert.ok(grown > 300, `wide: with no height of its own, its width's (${Math.round(grown)})`);
 }));
+
+// (0.40.1) In the element, each member wears its avatar: orb the orb, session and none the session box; the same after the
+// mode changes by attribute and by the reader's preference (drawn again).
+test('a stack in the element (0.40.1): each member its avatar, in light, in dark and the reader\'s dark again', opts, page(`<isometric-diagram mode="light" opening="all" open></isometric-diagram>`, async d => {
+  const WEARS = ['orb', 'session', undefined];
+  const m = structuredClone(FOUR_FLOORS), wears: Record<string, string | undefined> = {};
+  let i = 0;
+  for (const f of m.floors) for (const x of [f.manager, ...f.members]) { const a = WEARS[i++ % WEARS.length]; if (a) x.avatar = a; else delete x.avatar; wears[x.id] = a; }
+  for (const x of m.roof.members) delete x.avatar;
+  const want = Object.fromEntries(Object.keys(wears).map(id => [id, wears[id] === 'orb']));
+  const worn = () => d.ev<Record<string, boolean>>(`const s = document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg'); return Object.fromEntries(${JSON.stringify(Object.keys(wears))}.map(id => [id, !!s.querySelector('[data-item="' + id + '"][data-part="block"] > .orb')]));`);
+  const drawn = (mode: string) => d.until(`document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play')?.dataset.mode === '${mode}' && !!document.querySelector('isometric-diagram').shadowRoot.querySelector('svg [data-lettering]')`, `drawn ${mode}`);
+  await d.ev(`document.querySelector('isometric-diagram').stack = ${JSON.stringify(m)};`);
+  await drawn('light');
+  assert.deepEqual(await worn(), want, 'light');
+  await d.ev(`document.querySelector('isometric-diagram').setAttribute('mode', 'dark');`); await d.ev('await tick(80);'); await drawn('dark');
+  assert.deepEqual(await worn(), want, 'dark, by attribute');
+  await d.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await d.ev(`document.querySelector('isometric-diagram').removeAttribute('mode');`); await d.ev('await tick(80);'); await drawn('light');
+  await d.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await d.ev('await tick(120);'); await drawn('dark');
+  assert.deepEqual(await worn(), want, 'the reader\'s dark');
+  const orbs = await d.ev<number>(`return document.querySelector('isometric-diagram').shadowRoot.querySelectorAll('.iso-play-stage svg .orb').length;`);
+  assert.equal(orbs, Object.values(want).filter(Boolean).length, 'the orbs asked for, no other (the roof\'s member says none)');
+}));

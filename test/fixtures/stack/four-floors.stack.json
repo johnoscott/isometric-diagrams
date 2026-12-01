@@ -34,6 +34,7 @@
    "manager": {
     "id": "group-mgr",
     "name": "group-mgr",
+    "avatar": "orb",
     "role": "manager",
     "state": "Working"
    },
@@ -41,6 +42,7 @@
     {
      "id": "group-h1",
      "name": "group helper 1",
+     "avatar": "orb",
      "role": "member",
      "state": "Ready",
      "resources": [
@@ -54,6 +56,7 @@
     {
      "id": "group-h2",
      "name": "group helper 2",
+     "avatar": "orb",
      "role": "member",
      "state": "Needs you",
      "resources": [
@@ -67,6 +70,7 @@
     {
      "id": "group-h3",
      "name": "group helper 3",
+     "avatar": "orb",
      "role": "member",
      "state": "Stopped",
      "resources": [
@@ -100,6 +104,7 @@
    "manager": {
     "id": "site-mgr",
     "name": "site-mgr",
+    "avatar": "orb",
     "role": "manager",
     "state": "Working"
    },
@@ -107,6 +112,7 @@
     {
      "id": "site-h1",
      "name": "site helper 1",
+     "avatar": "orb",
      "role": "member",
      "state": "Ready",
      "resources": [
@@ -120,6 +126,7 @@
     {
      "id": "site-h2",
      "name": "site helper 2",
+     "avatar": "orb",
      "role": "member",
      "state": "Needs you",
      "resources": [
@@ -133,6 +140,7 @@
     {
      "id": "site-h3",
      "name": "site helper 3",
+     "avatar": "orb",
      "role": "member",
      "state": "Stopped",
      "resources": [
@@ -152,6 +160,7 @@
    "manager": {
     "id": "engine-mgr",
     "name": "engine-mgr",
+    "avatar": "orb",
     "role": "manager",
     "state": "Working"
    },
@@ -159,6 +168,7 @@
     {
      "id": "engine-h1",
      "name": "engine helper 1",
+     "avatar": "orb",
      "role": "member",
      "state": "Ready",
      "resources": [
@@ -172,6 +182,7 @@
     {
      "id": "engine-h2",
      "name": "engine helper 2",
+     "avatar": "orb",
      "role": "member",
      "state": "Needs you",
      "resources": [
@@ -185,6 +196,7 @@
     {
      "id": "engine-h3",
      "name": "engine helper 3",
+     "avatar": "orb",
      "role": "member",
      "state": "Stopped",
      "resources": [
@@ -204,6 +216,7 @@
    "manager": {
     "id": "docs-mgr",
     "name": "docs-mgr",
+    "avatar": "orb",
     "role": "manager",
     "state": "Working"
    },
@@ -211,6 +224,7 @@
     {
      "id": "docs-h1",
      "name": "docs helper 1",
+     "avatar": "orb",
      "role": "member",
      "state": "Ready",
      "resources": [
@@ -224,6 +238,7 @@
     {
      "id": "docs-h2",
      "name": "docs helper 2",
+     "avatar": "orb",
      "role": "member",
      "state": "Needs you",
      "resources": [
@@ -237,6 +252,7 @@
     {
      "id": "docs-h3",
      "name": "docs helper 3",
+     "avatar": "orb",
      "role": "member",
      "state": "Stopped",
      "resources": [
@@ -255,6 +271,7 @@
    {
     "id": "gm",
     "name": "gm",
+    "avatar": "orb",
     "role": "manager",
     "state": "Working"
    }

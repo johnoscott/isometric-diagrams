@@ -1,6 +1,6 @@
 // (0.36.0, 0.37.0) stack/1: a stack of floors from a plain model a host builds (docs/STACK.md).
-export { TONES, GLYPHS, URGENCY, checkStack, toneOf, rankTone, floorTone, pickInitialOpen, stackTone } from './model.ts';
-export type { Tone, Glyph, ResourceKind, Resource, Member, Floor, StackModel, StackProblem } from './model.ts';
+export { TONES, GLYPHS, URGENCY, AVATARS, avatarAsset, checkStack, toneOf, rankTone, floorTone, pickInitialOpen, stackTone } from './model.ts';
+export type { Avatar, Tone, Glyph, ResourceKind, Resource, Member, Floor, StackModel, StackProblem } from './model.ts';
 export { renderStackSvg, renderStackAnimatedSvg, stackMarkSvg, stackDocument, StackModelError } from './render.ts';
 export type { StackSvgOptions, StackMarkOptions, StackAnimationOptions } from './render.ts';
 export { STACK_MODES, closedPose, openPose, clearance, openGap } from './pose.ts';

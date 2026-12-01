@@ -22,9 +22,17 @@ export interface Resource {
   /** a state word (the model's `states` maps it to a tone) */
   state?: string;
 }
+/** (0.40.1) what a member wears: the orb (the sphere with eyes), or the session box. None said: the session box, so the
+ *  orb is only ever a host's choice (the host knows which program a member runs; the engine names none) */
+export const AVATARS = ['orb', 'session'] as const;
+export type Avatar = (typeof AVATARS)[number];
+/** the asset a member's avatar is drawn with */
+export const avatarAsset = (avatar: Avatar | undefined): Avatar => (avatar === 'orb' ? 'orb' : 'session');
 export interface Member {
   id: string;
   name: string;
+  /** (0.40.1) what it wears: orb, or session (the default) */
+  avatar?: Avatar;
   /** a second line under the name, as drawn (its vendor, its role) */
   sub?: string;
   role: 'manager' | 'member';
@@ -105,6 +113,7 @@ export function checkStack(m: unknown): StackProblem[] {
     id(x.id, `${p}/id`);
     if (typeof x.name !== 'string') bad(`${p}/name`, 'its name, as drawn');
     if (x.role !== 'manager' && x.role !== 'member') bad(`${p}/role`, 'manager or member');
+    if (x.avatar !== undefined && !(AVATARS as readonly unknown[]).includes(x.avatar)) bad(`${p}/avatar`, `what it wears: ${AVATARS.join(' or ')}`);
     if (x.state === undefined) bad(`${p}/state`, 'a state word'); else word(x.state, `${p}/state`);
     (Array.isArray(x.resources) ? x.resources : []).forEach((r, i) => resource(r, `${p}/resources/${i}`));
   };

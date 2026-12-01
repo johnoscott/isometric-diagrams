@@ -93,6 +93,7 @@
       "manager": {
        "id": "mgr1",
        "name": "manager",
+       "avatar": "orb",
        "role": "manager",
        "state": "Working",
        "resources": [
@@ -112,6 +113,7 @@
        {
         "id": "h-editor",
         "name": "editor",
+        "avatar": "orb",
         "role": "member",
         "state": "Working",
         "resources": [
@@ -125,6 +127,7 @@
        {
         "id": "h-motion",
         "name": "motion",
+        "avatar": "orb",
         "role": "member",
         "state": "Needs you",
         "resources": [
@@ -138,6 +141,7 @@
        {
         "id": "h-town",
         "name": "town",
+        "avatar": "orb",
         "role": "member",
         "state": "Stopped",
         "resources": [
@@ -158,6 +162,7 @@
        {
         "id": "h-chat",
         "name": "chat developer",
+        "avatar": "orb",
         "role": "member",
         "state": "Ready",
         "resources": [
@@ -178,6 +183,7 @@
        {
         "id": "scorer",
         "name": "scorer",
+        "avatar": "orb",
         "role": "member",
         "state": "Stopped",
         "sub": "(group manager)"
@@ -203,6 +209,7 @@
       "manager": {
        "id": "o-mgr",
        "name": "manager",
+       "avatar": "orb",
        "role": "manager",
        "state": "Ready"
       },
@@ -210,6 +217,7 @@
        {
         "id": "o-h1",
         "name": "sketcher",
+        "avatar": "orb",
         "role": "member",
         "state": "Working",
         "resources": [
@@ -230,6 +238,7 @@
        {
         "id": "o-h2",
         "name": "lanes",
+        "avatar": "orb",
         "role": "member",
         "state": "Ready",
         "resources": [
@@ -263,6 +272,7 @@
    {
     "id": "gm",
     "name": "group manager",
+    "avatar": "orb",
     "role": "manager",
     "state": "Working",
     "sub": "superadmin",
@@ -278,6 +288,7 @@
    {
     "id": "john",
     "name": "John",
+    "avatar": "orb",
     "role": "member",
     "state": "Ready",
     "sub": "owner"

@@ -75,6 +75,23 @@ test('a stack live: update animates the difference only; opening, clicks and key
 // scope; a click on another building's floor moves the opening there; a second click asks the host with both ids; a member
 // across the street selects; update keeps the opening and fades only what changed; setMode('all') hides what is across the
 // street while the staircase is out over it; Escape closes.
+// (0.40.1) Live, each member wears its avatar; an update that changes it changes what it wears.
+test('a stack live (0.40.1): each member its avatar; an update changes it', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const js = (await bundlePage('test/adapters/stack-page.ts', ['../src/iso-systems/schema.json'])).outputFiles[0].contents;
+  const html = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} #s svg{width:900px;display:block}</style></head><body><div id="s"></div><script type="module" src="page.js"></script></body></html>';
+  await drivePage(chrome!, js, '__stack', async ({ ev, until }) => {
+    await until(`document.title === 'ready'`, 'the page');
+    const worn = () => ev<Record<string, boolean>>(`return Object.fromEntries(window.ids.map(id => [id, !!document.querySelector('#s [data-item="' + id + '"][data-part="block"] > .orb')]));`);
+    const want = await ev<Record<string, boolean>>(`const S = window.__stack; window.m = S.model(); const W = ['orb', 'session', undefined]; let i = 0; window.ids = []; const all = () => m.floors.flatMap(f => [f.manager, ...(f.members ?? [])]).filter(Boolean);
+      for (const x of all()) { const a = W[i++ % W.length]; if (a) x.avatar = a; else delete x.avatar; ids.push(x.id); }
+      window.s = S.mount(document.getElementById('s'), m, {}); return Object.fromEntries(all().map(x => [x.id, x.avatar === 'orb']));`);
+    assert.ok(Object.values(want).some(Boolean) && Object.values(want).some(x => !x), 'some of each');
+    assert.deepEqual(await worn(), want, 'mounted');
+    const first = await ev<string>(`const x = m.floors.flatMap(f => [f.manager, ...(f.members ?? [])]).find(x => x && x.avatar === 'orb'); delete x.avatar; s.update(m); await tick(600); return x.id;`);
+    assert.deepEqual(await worn(), { ...want, [first]: false }, 'the orb taken off: the session box');
+  }, '1000,900', { html, csp: null });
+});
+
 test('a block live: one building open at a time, clicks across buildings and the street, update, setMode', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
   const js = (await bundlePage('test/adapters/stack-page.ts', ['../src/iso-systems/schema.json'])).outputFiles[0].contents;
   const html = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0} #b svg{width:1400px;display:block}</style></head><body><div id="b"></div><script type="module" src="page.js"></script></body></html>';

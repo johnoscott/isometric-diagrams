@@ -3,7 +3,7 @@
 // Places are fixed by order (a member's slot is its index), so a member added at the end moves no one. The engine lays out and
 // draws; paint.ts adds what it can't draw yet (the lettering, walls, the roof's marking, state rings) and the paint order.
 
-import type { Floor, Member, Resource, StackModel } from './model.ts';
+import { avatarAsset, type Floor, type Member, type Resource, type StackModel } from './model.ts';
 
 export interface StackGeometry {
   /** a slab's footprint and thickness, and floor to floor */
@@ -53,7 +53,7 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
     return {
       id: mine(k, `${x.id}-plinth`), asset: 'block', role: 'pad', size: [...PLINTH, 0.35], at, ...(ghost ? { ghost: true } : {}),
       nodes: [
-        { id: mine(k, x.id), asset: 'orb', role: x.role === 'manager' ? 'lead' : 'work', size: [1.3, 1.3, 1.4], at: [0.4, 0.3], label: x.name, ...(x.sub ? { sub: x.sub } : {}), 'label-at': { side: 'above' }, ...(ghost ? { ghost: true } : {}) },
+        { id: mine(k, x.id), asset: avatarAsset(x.avatar), role: x.role === 'manager' ? 'lead' : 'work', size: [1.3, 1.3, 1.4], at: [0.4, 0.3], label: x.name, ...(x.sub ? { sub: x.sub } : {}), 'label-at': { side: 'above' }, ...(ghost ? { ghost: true } : {}) },
         ...(x.mark ? [{ id: mine(k, `${x.id}-badge`), asset: 'block', role: 'pad', size: [0.8, 0.8, 0.12], at: [1.75, 0.35], deco: [{ icon: x.mark }] }] : []),
         ...res.slice(0, 4).map((r, i) => ({ ...resourceNode(k, r, spots[i]), ...(ghost ? { ghost: true } : {}) })),
       ],

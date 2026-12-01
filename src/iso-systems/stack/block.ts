@@ -7,7 +7,7 @@
 import { iso } from '../../iso-core/kernel.ts';
 import { compile } from '../compile.ts';
 import type { ThemeMode } from '../../iso-objects/resolve.ts';
-import { checkStack, type Floor, type Member, type StackModel, type StackProblem } from './model.ts';
+import { avatarAsset, checkStack, type Floor, type Member, type StackModel, type StackProblem } from './model.ts';
 import { stackDrawing, type StackGeometry } from './layout.ts';
 import { groupsOf, paintStack, ringAndGlyph } from './paint.ts';
 import { closedPose, openPose, poseCss, poseValues, type Pose, type StackMode } from './pose.ts';
@@ -152,7 +152,7 @@ export function blockDrawing(m: BlockModel, o: { storey?: number } = {}): { doc:
     routes.push({ id: `${m.kiosk.id}-way`, from: m.kiosk.id, to: `${m.id}-street`, kind: 'control', arrow: false, points: [[kx + 1.1, kioskY, TOP + 0.01], [kx + 1.1, streetY + STREET - 0.1, TOP + 0.01]] });
     kx += 3.4;
     for (const x0 of m.kiosk.members ?? []) {
-      plateNodes.push({ id: `${x0.id}-plinth`, asset: 'block', role: 'pad', size: [2.6, 2.4, 0.3], at: [kx, kioskY], nodes: [{ id: x0.id, asset: 'orb', role: x0.role === 'manager' ? 'lead' : 'work', size: [1.3, 1.3, 1.4], at: [0.65, 0.55], label: x0.name, ...(x0.sub ? { sub: x0.sub } : {}), 'label-at': { side: 'above' } }] });
+      plateNodes.push({ id: `${x0.id}-plinth`, asset: 'block', role: 'pad', size: [2.6, 2.4, 0.3], at: [kx, kioskY], nodes: [{ id: x0.id, asset: avatarAsset(x0.avatar), role: x0.role === 'manager' ? 'lead' : 'work', size: [1.3, 1.3, 1.4], at: [0.65, 0.55], label: x0.name, ...(x0.sub ? { sub: x0.sub } : {}), 'label-at': { side: 'above' } }] });
       kiosk[x0.id] = [kx + 1.3, kioskY + 1.2, TOP + 0.3];
       kx += 3.6;
     }

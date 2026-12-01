@@ -24,7 +24,7 @@ test('the model\'s checks: a good one has none; each fault is said where it is',
 test('no words of its own: every word drawn is one of the model\'s', () => {
   // every string in the model made a token of its own; the drawing may show only those
   const tokens = new Set<string>(); let n = 0;
-  const tok = (v: unknown): unknown => typeof v === 'string' ? (tokens.add(`Z${++n}`), `Z${n}`) : Array.isArray(v) ? v.map(tok) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ['id', 'kind', 'role', 'state', 'tone', 'glyph', 'mark'].includes(k) ? x : tok(x)])) : v;
+  const tok = (v: unknown): unknown => typeof v === 'string' ? (tokens.add(`Z${++n}`), `Z${n}`) : Array.isArray(v) ? v.map(tok) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ['id', 'kind', 'role', 'avatar', 'state', 'tone', 'glyph', 'mark'].includes(k) ? x : tok(x)])) : v;
   const m = tok(copy()) as StackModel;
   for (const open of [undefined, 'diagrams', 'chat']) {
     const svg = renderStackSvg(m, { theme: THEME, ...(open ? { open } : {}) });
@@ -270,4 +270,49 @@ test('opened (all, drawers, each floor in one): every floor\'s things, its plate
     for (const opening of ['all', 'drawers'] as const) assert.deepEqual(depthFaults(m, opening, true), [], `${m.id}, ${opening}`);
     for (const f of m.floors) assert.deepEqual(depthFaults(m, 'one', f.id), [], `${m.id}, one: ${f.id}`);
   }
+});
+
+// (0.40.1) What a member wears is its own: `avatar: orb` the orb, `session` and none said the session box (so the orb is only
+// ever a host's choice). In the still, the export that plays, the engine's document and a block's kiosk.
+const WEARS = ['orb', 'session', undefined] as const;
+/** the four floors, each member given orb, session or nothing in turn; the roof's member nothing */
+function mixed(): { m: StackModel; wears: Record<string, string | undefined> } {
+  const m = structuredClone(FOUR) as StackModel, wears: Record<string, string | undefined> = {};
+  let i = 0;
+  for (const f of m.floors) for (const x of [f.manager!, ...(f.members ?? [])]) { const a = WEARS[i++ % WEARS.length]; if (a) x.avatar = a; else delete x.avatar; wears[x.id] = a; }
+  for (const x of m.roof?.members ?? []) { delete x.avatar; wears[x.id] = undefined; }
+  return { m, wears };
+}
+/** each member's avatar in an SVG: whether it is the orb */
+const worn = (svg: string, ids: string[]) => Object.fromEntries(ids.map(id => { const g = new RegExp(`data-item="${id}" data-part="block"><g class="([^"]+)"`).exec(svg); assert.ok(g, `${id} drawn`); return [id, /\borb\b/.test(g![1])]; }));
+test('each member wears its avatar: orb the orb, session and none the session box (0.40.1)', async () => {
+  const { renderStackAnimatedSvg, stackDocument, renderBlockSvg, AVATARS, avatarAsset } = await import('../src/iso-systems/stack/index.ts');
+  assert.deepEqual([...AVATARS], ['orb', 'session']);
+  assert.deepEqual(WEARS.map(a => avatarAsset(a)), ['orb', 'session', 'session']);
+  const { m, wears } = mixed(), ids = Object.keys(wears), want = Object.fromEntries(ids.map(id => [id, wears[id] === 'orb']));
+  assert.ok(Object.values(want).filter(Boolean).length >= 4 && Object.values(want).filter(x => !x).length >= 8, 'some of each');
+  assert.deepEqual(checkStack(m), []);
+  for (const mode of ['light', 'dark'] as const) for (const opening of ['one', 'drawers', 'all'] as const) {
+    assert.deepEqual(worn(renderStackSvg(m, { theme: THEME, mode, opening, ...(opening === 'one' ? {} : { open: true }) }), ids), want, `the still, ${mode}, ${opening}`);
+    assert.deepEqual(worn(renderStackAnimatedSvg(m, { theme: THEME, mode, opening }).svg, ids), want, `the export, ${mode}, ${opening}`);
+  }
+  // the engine's document: the asset itself
+  const assets: Record<string, string> = {};
+  const walk = (ns: { id: string; asset: string; nodes?: unknown[] }[]) => { for (const n of ns) { assets[n.id] = n.asset; walk((n.nodes ?? []) as typeof ns); } };
+  walk((stackDocument(m).doc as { scenes: { nodes: { id: string; asset: string }[] }[] }).scenes[0].nodes);
+  for (const id of ids) assert.equal(assets[id], wears[id] === 'orb' ? 'orb' : 'session', `the document: ${id}`);
+  // a block: the kiosk's members
+  const block = JSON.parse(read('test/fixtures/stack/neutral.block.json'));
+  const kiosk = block.kiosk.members as { id: string; avatar?: string }[];
+  kiosk.forEach((x, i) => { if (i % 2) delete x.avatar; else x.avatar = i ? 'session' : 'orb'; });
+  assert.deepEqual(worn(renderBlockSvg(block, { theme: THEME, mode: 'dark' }), kiosk.map(x => x.id)), Object.fromEntries(kiosk.map(x => [x.id, x.avatar === 'orb'])), 'the kiosk');
+  // the orbs in the drawing are those asked for, and no other
+  const orbs = [...renderStackSvg(m, { theme: THEME, opening: 'all', open: true }).matchAll(/data-item="([^"]+)" data-part="block"><g class="[^"]*\borb\b/g)].map(x => x[1]);
+  assert.deepEqual(orbs.sort(), ids.filter(id => wears[id] === 'orb').sort(), 'the orbs are those asked for, all of them');
+  // an avatar nobody has: a fault, to checkStack and the schema
+  const { Ajv2020, AJV_OPTIONS } = await import('../src/iso-core/compile-schema.ts');
+  const valid = new Ajv2020(AJV_OPTIONS).compile(JSON.parse(read('src/iso-systems/stack/stack-1.schema.json')));
+  assert.equal(valid(m), true, JSON.stringify(valid.errors));
+  const bad = structuredClone(m); (bad.floors[0].members![0] as { avatar: string }).avatar = 'cube';
+  assert.equal(valid(bad), false); assert.match(checkStack(bad).map(p => p.path + ' ' + p.message).join('\n'), /members\/0\/avatar what it wears: orb or session/);
 });

@@ -2,6 +2,11 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.40.1 — each member wears the avatar it is given
+
+- A stack's members say what they wear (`avatar`): `orb`, or `session`, the session box. A member that says none wears the
+  session box; before, every member wore the orb: set `avatar: 'orb'` to keep it.
+
 ## 0.40.0 — a stack in `<isometric-diagram>`
 
 - `el.stack = model`, with the attributes `opening` and `open`, draws a stack in the element as `renderStackSvg` draws it,
