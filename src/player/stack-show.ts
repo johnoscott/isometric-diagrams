@@ -44,6 +44,8 @@ export class ShowPaint {
   #lastStep = -1;
   readonly plan: ShowPlan; readonly base: StackModel; readonly objects: StackObject[] | undefined; readonly shown: () => StackShown | undefined; readonly onStep: (i: number) => void;
   constructor(plan: ShowPlan, base: StackModel, objects: StackObject[] | undefined, shown: () => StackShown | undefined, onStep: (i: number) => void) { this.plan = plan; this.base = base; this.objects = objects; this.shown = shown; this.onStep = onStep; }
+  /** (0.44.0) draw the show's state again at the next paint (after the reader changed the stack by hand) */
+  reset(): void { this.#done = -1; }
   /** the drawing at ms; `playing`: moving forward in time (a change just passed moves; else it cuts) */
   paint(root: Element, t: number, playing: boolean): void {
     const s = this.shown(); if (!s) return;

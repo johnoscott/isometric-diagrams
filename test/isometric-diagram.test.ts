@@ -914,3 +914,47 @@ test('a stack in the element (0.43.0): a new opening, the same model, moves the 
   assert.equal(r.same, true, 'the same svg'); assert.equal(r.out, true, 'every floor out'); assert.ok(r.slots >= 1, 'the opening\'s slot shells');
   assert.equal(r.moving, !r.calm, 'moving (at once under reduced motion)');
 }));
+
+// ---------- 0.44.0: select and click to open or close; the floors as buttons with keys; a click pauses a show ----------
+test('a stack in the element (0.44.0): a click on a floor selects it and opens it, again closes it; on an agent, selects it; Enter and Escape on a floor', opts, page(`<isometric-diagram mode="light" opening="one"></isometric-diagram>`, async d => {
+  await d.ev(`${S42} window.__sel = []; el.addEventListener('select', e => __sel.push(e.detail)); el.objects = ${JSON.stringify(STUDIO.objects)}; el.stack = ${JSON.stringify(STUDIO.model)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .st-agent')`, 'drawn');
+  const at = (sel: string) => d.ev<{ x: number; y: number }>(`${S42} const b = svg().querySelector('${sel}').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };`);
+  const click = async (p: { x: number; y: number }) => { for (const type of ['mousePressed', 'mouseReleased']) await d.cdp('Input.dispatchMouseEvent', { type, ...p, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }); };
+  await click(await at('[data-lettering="town"] text'));
+  await d.ev('await tick(1300);');
+  const opened = await d.ev<{ open: string | null; out: boolean; pressed: string | null }>(`${S42} return { open: el.getAttribute('open'), out: new DOMMatrix(getComputedStyle(svg().querySelector('.g-blocks > .st-f1')).transform).e < -100, pressed: svg().querySelector('[data-item="town"][data-part="block"]').getAttribute('aria-pressed') };`);
+  assert.deepEqual(opened, { open: 'town', out: true, pressed: 'true' });
+  await click(await at('[data-lettering="town"] text'));
+  await d.ev('await tick(1300);');
+  assert.equal(await d.ev(`${S42} return el.getAttribute('open');`), null, 'again: closed');
+  // an agent: selected by its object's id and kind; nothing opens
+  await click(await at('[data-agent="studio--gm"] [data-part="body"]'));
+  await d.ev('await tick(80);');
+  const sel = await d.ev<{ id: string; kind: string }[]>(`return __sel.map(s => ({ id: s.id, kind: s.kind }));`);
+  assert.deepEqual(sel, [{ id: 'town', kind: 'workspace' }, { id: 'town', kind: 'workspace' }, { id: 'studio/gm', kind: 'manager' }]);
+  assert.equal(await d.ev(`${S42} return el.getAttribute('open');`), null);
+  // keys: a floor is a button; Enter opens it, Escape closes
+  await d.ev(`${S42} svg().querySelector('[data-item="engine"][data-part="block"]').focus();`);
+  await d.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await d.ev('await tick(200);');
+  assert.equal(await d.ev(`${S42} return el.getAttribute('open');`), 'engine');
+  await d.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await d.ev('await tick(200);');
+  assert.equal(await d.ev(`${S42} return el.getAttribute('open');`), null);
+  const buttons = await d.ev<string[]>(`${S42} return [...svg().querySelectorAll('[role="button"][data-floor]')].map(e => e.getAttribute('aria-label'));`);
+  assert.deepEqual(buttons, ['engine', 'town', 'switch']);
+}));
+
+test('a show in the element (0.44.0): a click pauses it; a floor clicked opens in place; played again, the show\'s own state comes back', opts, page(`<isometric-diagram mode="light" controls story="tour"></isometric-diagram>`, async d => {
+  await d.ev(`${S42} el.objects = ${JSON.stringify(STUDIO.objects)}; el.stack = ${JSON.stringify(STUDIO.model)}; el.show = ${JSON.stringify(SHOW_TEXT)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .st-agent')`, 'drawn');
+  await d.ev(`${S42} el.seek(1); el.transport.play(); await tick(300); svg().__mine = 1;`);
+  const p = await d.ev<{ x: number; y: number }>(`${S42} const b = svg().querySelector('[data-lettering="switch"] text').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };`);
+  for (const type of ['mousePressed', 'mouseReleased']) await d.cdp('Input.dispatchMouseEvent', { type, ...p, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  await d.ev('await tick(1300);');
+  const r = await d.ev<{ playing: boolean; same: boolean; out: boolean }>(`${S42} return { playing: el.transport.playing, same: svg().__mine === 1, out: new DOMMatrix(getComputedStyle(svg().querySelector('.g-blocks > .st-f2')).transform).e < -100 };`);
+  assert.deepEqual(r, { playing: false, same: true, out: true });
+  const back = await d.ev<boolean>(`${S42} el.transport.play(); await tick(200); el.transport.pause(); return Math.abs(new DOMMatrix(getComputedStyle(svg().querySelector('.g-blocks > .st-f2')).transform).e) < 1 || svg().querySelector('.g-blocks > .st-f2').getAnimations().length > 0;`);
+  assert.equal(back, true, 'played again: the step\'s own state (closed) comes back');
+}));

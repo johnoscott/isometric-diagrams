@@ -34,6 +34,16 @@ export function paintShown(root: Element, shown: StackShown): void {
   for (const e of Array.from(root.querySelectorAll<SVGElement>('[data-iso-style]'))) e.style.cssText = e.getAttribute('data-iso-style')!;
   applyPose(root, shown.geo, shown.opening, shown.pose, undefined);
   followAgents(root, shown.geo);
+  floorButtons(root, shown);
+}
+/** (0.44.0) the floors as buttons, bottom up, named by their lettering (the roof is none) */
+export function floorButtons(root: Element, shown: StackShown): void {
+  shown.model.floors.forEach((f, k) => {
+    const plate = root.querySelector(`[data-item="${CSS.escape(f.id)}"][data-part="block"]`); if (!plate) return;
+    plate.setAttribute('tabindex', '0'); plate.setAttribute('role', 'button'); plate.setAttribute('aria-label', f.label); plate.setAttribute('data-floor', String(k));
+    const out = shown.opening === 'one' ? shown.open === f.id : shown.open !== undefined;
+    plate.setAttribute('aria-pressed', String(out));
+  });
 }
 /** a model's shape: everything but its statuses (states, screens, chat lights, problems) */
 export function shapeKey(m: StackModel): string {
@@ -45,6 +55,7 @@ export function repose(root: Element, shown: StackShown, open: string | true | u
   shown.open = open; shown.pose = to;
   applyPose(root, shown.geo, shown.opening, to, reduced() || !animate ? undefined : from, move);
   followAgents(root, shown.geo);
+  floorButtons(root, shown);
 }
 /** text as nodes, its data-iso-style put on as CSSOM */
 function nodes(text: string): Element[] {
@@ -91,6 +102,7 @@ export function reopen(root: Element, shown: StackShown, model: StackModel, open
   for (const g of Array.from(root.querySelectorAll('.g-blocks > .st-agent[data-agent]'))) { const p = root.querySelector(`.g-blocks > [data-item="${CSS.escape(g.getAttribute('data-agent')!)}-plinth"]`); if (p) p.after(g); }
   applyPose(root, shown.geo, opening, shown.pose, animate && !reduced() ? from : undefined, move);
   followAgents(root, shown.geo);
+  floorButtons(root, shown);
 }
 
 /** an agent turning: toward the viewer (true) or back to where it faces (false), 0.7 s; a cut under reduced motion */
@@ -108,7 +120,9 @@ export function turnAgent(root: Element, shown: StackShown, id: string, toward: 
     const inner = nodes(agentGroup(shown.model, shown.geo, x, a.floor, shown.mode, yaw))[0]?.firstElementChild;
     if (inner) g.replaceChildren(inner);
   };
-  if (reduced()) { paintAt(toward ? to : undefined); if (toward) turning.set(g, { raf: 0, yaw: to, toward }); else turning.delete(g); return; }
+  // (a cut under reduced motion; still on the next frame, never while the pointer's own event is being sent: a press on a part
+  //  drawn anew under it would land on a part no longer in the drawing)
+  if (reduced()) { const raf = requestAnimationFrame(() => { paintAt(toward ? to : undefined); if (!toward) turning.delete(g); }); turning.set(g, { raf, yaw: to, toward }); return; }
   const t0 = performance.now(), ms = 700, ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const step = (now: number) => {
     const t = Math.min(1, (now - t0) / ms), yaw = from + (to - from) * ease(t);

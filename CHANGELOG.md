@@ -2,6 +2,11 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.44.0 — select, and click to open or close
+
+- In `<isometric-diagram>`, a click on an agent or a floor raises `select` (`{ id, kind, modelId }`); a floor clicked opens or
+  closes (the `open` attribute follows); the floors are buttons with Enter, Space and Escape; a click pauses a show.
+
 ## 0.43.0 — shows: states, views and a timeline over a stack; a new opening in place
 
 - show/1: named states, named views (the camera fits a floor, a station or the whole drawing) and a timeline of steps, or

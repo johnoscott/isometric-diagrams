@@ -285,7 +285,7 @@ export class IsometricDiagram extends Base {
       scene: played, mode, label: this.#name, zoom: this.getAttribute('zoom') !== 'off',
       ...(tl ? { timeline: tl, controls: this.hasAttribute('controls'), loop: this.hasAttribute('loop'), autoplay: link ? false : at === 'visible' ? 'visible' as const : at !== null } : { controls: false, autoplay: false }),
     });
-    if (tl) { const tr = this.#player.transport, tell = (type: string, detail?: unknown) => this.dispatchEvent(new CustomEvent(type, { detail })); for (const k of ['play', 'pause', 'end', 'loop'] as const) tr.on(k, () => tell(k)); if (link) tr.seek(link.at); }
+    if (tl) { const tr = this.#player.transport, tell = (type: string, detail?: unknown) => this.dispatchEvent(new CustomEvent(type, { detail })); for (const k of ['play', 'pause', 'end', 'loop'] as const) tr.on(k, () => tell(k)); tr.on('play', () => this.#showPaint?.reset()); if (link) tr.seek(link.at); }
     this.#corner();
     this.dispatchEvent(new CustomEvent('isometric-ready'));
   }
@@ -318,6 +318,50 @@ export class IsometricDiagram extends Base {
     this.addEventListener('pointerleave', () => { if (over) leave(over); over = undefined; });
     root.addEventListener('focusin', e => { const id = idOf(e); if (id) enter(id); });
     root.addEventListener('focusout', e => { const id = idOf(e); if (id) leave(id); });
+    // (0.44.0) clicks and keys: an agent selects; a floor selects and opens or closes; a click pauses a playing show
+    // (what was pressed is read at the press: an agent pointed at turns, and its parts are drawn anew under the pointer, so
+    //  the browser's own click, which wants the same element pressed and let go, may never come)
+    let down: { x: number; y: number; what: ReturnType<IsometricDiagram['what']> } | undefined;
+    root.addEventListener('pointerdown', e => {
+      const p = e as PointerEvent, t = p.composedPath()[0] as Element;
+      down = this.#kind === 'stack' && this.#shown && p.button === 0 && t.closest?.('.iso-play-stage svg') ? { x: p.clientX, y: p.clientY, what: this.what(t) } : undefined;
+    });
+    root.addEventListener('pointerup', e => {
+      const p = e as PointerEvent, d = down; down = undefined;
+      if (!d || Math.hypot(p.clientX - d.x, p.clientY - d.y) > 6) return;   // (a drag: the reader's pan)
+      if (this.#showPaint && this.#player?.transport.playing) this.#player.transport.pause();
+      this.#act(d.what);
+    });
+    root.addEventListener('keydown', e => {
+      const k = e as KeyboardEvent, t = k.composedPath()[0] as Element;
+      if (this.#kind !== 'stack' || !this.#shown || !t.closest?.('.iso-play-stage svg')) return;
+      if (k.key === 'Escape') { if (this.#shown.open !== undefined) { this.#openFloor(undefined); k.preventDefault(); } return; }
+      if ((k.key === 'Enter' || k.key === ' ') && (t.hasAttribute('data-floor') || t.closest('[data-agent]'))) { this.#act(this.what(t)); k.preventDefault(); }
+    });
+  }
+  /** (0.44.0) what a press or a key is on: an agent (or its plinth: a member), or a floor */
+  private what(t: Element): { member: string } | { floor: number } | undefined {
+    const s = this.#shown; if (!s) return undefined;
+    const geo = s.geo, ROOF = geo.floors.length - 1;
+    const ag = t.closest('[data-agent]')?.getAttribute('data-agent') ?? t.closest('[data-ring],[data-glyph],[data-item]')?.getAttribute('data-item')?.replace(/-(plinth|badge)$/, '');
+    if (ag && Object.hasOwn(geo.avatars, ag)) return { member: ag };
+    const k = Number(t.closest('[data-floor]')?.getAttribute('data-floor') ?? /\bst-f(\d+)\b/.exec(t.closest('[class*="st-f"]')?.getAttribute('class') ?? '')?.[1] ?? NaN);
+    return Number.isInteger(k) && k < ROOF ? { floor: k } : undefined;
+  }
+  /** (0.44.0) what it does: a member, selected; a floor, selected and opened or closed */
+  #act(w: { member: string } | { floor: number } | undefined) {
+    const s = this.#shown; if (!s || !w) return;
+    const tell = (modelId: string, kind: string) => { const ob = this.#objects?.find(o => o.modelId === modelId); this.dispatchEvent(new CustomEvent('select', { detail: { id: ob?.id ?? modelId, modelId, kind: ob?.kind ?? kind } })); };
+    if ('member' in w) { const x = membersOf(s.model).get(w.member); tell(w.member, x?.role === 'manager' ? 'manager' : 'worker'); return; }
+    const id = s.geo.floors[w.floor];
+    tell(id, 'workspace');
+    this.#openFloor(s.opening === 'one' ? (s.open === id ? undefined : id) : s.open === undefined ? true : undefined);
+  }
+  /** (0.44.0) a floor out (one), the whole opening (all, drawers) or closed: the open attribute (a show's own stack moved in place) */
+  #openFloor(open: string | true | undefined) {
+    const s = this.#shown; if (!s) return;
+    if (this.#showPaint) { const root = this.#shadow?.querySelector('.iso-play-stage svg'); if (root) repose(root, s, open); return; }
+    if (open === undefined) this.removeAttribute('open'); else this.setAttribute('open', open === true ? '' : open);
   }
   /** (0.41.0) a host's picture: nothing plays, no controls; its CSS adopted, its style attributes as CSSOM */
   #drawPicture() {

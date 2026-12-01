@@ -230,6 +230,13 @@ from 1) or `el.seek('6s')`; a `step` event as each step begins (`detail.step`). 
 crossfade, floors slide, the camera eases; sought or stepped back, it cuts. A show that changes the building itself (another
 model) is not yet a show's: a host sets `el.stack` for that.
 
+**Select, and click to open or close** (0.44.0): in the element, a click on an agent (or its plinth) raises `select` with
+`detail: { id, kind, modelId }` (the object's id and kind when `el.objects` is set). A click on a floor raises `select` for it
+(`kind: workspace`) and opens it (`one`; a second click closes it) or the whole opening (`all`, `drawers`), setting the `open`
+attribute, so the floors move in place. The floors are buttons in the tab order, bottom up, named by their lettering
+(`aria-pressed` when out): Enter or Space acts as a click, Escape closes. A drag is the reader's pan, not a click. Over a show, a
+click pauses it; a floor clicked moves in place without changing the show; Play brings the show's own state back.
+
 **A new opening in place** (0.43.0): outside a show too, a new `opening` for the same model swaps the drawing's contents (its
 slot shells, its frame) and moves the floors there from where they were, the agents kept in painting order.
 
