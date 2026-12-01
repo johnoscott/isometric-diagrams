@@ -1,0 +1,61 @@
+// (0.43.0) A show over a stack (src/iso-systems/stack/show.ts): show/1's checks; a plan (every step's time, every change's
+// moment, the shorthand resolved); what the stack shows at any moment (statuses merged, the opening, the view); a view's frame
+// from the geometry at a pose. In Node; the element's playing is in isometric-diagram.test.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { stackFromSpaces, stackDocument, closedPose, openPose, checkShow, showPlan, showAt, viewBoxOf, msOf, type ShowDoc, type SpaceFacts, type GroupFacts } from '../src/iso-systems/stack/index.ts';
+
+const read = (f: string) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+const FACTS = JSON.parse(read('test/fixtures/stack/studio.facts.json')) as { group: GroupFacts; spaces: SpaceFacts[] };
+const SHOW = parse(read('test/fixtures/stack/studio.show.yaml')) as ShowDoc;
+const { model, objects } = stackFromSpaces(FACTS.group, FACTS.spaces, { words: { emptyDesk: 'desk · empty' }, agents: {} });
+
+test('show/1\'s checks: the studio\'s stories are good; each fault said where it is, an unknown id among them', () => {
+  assert.deepEqual(checkShow(SHOW, objects), []);
+  const bad = structuredClone(SHOW) as unknown as Record<string, any>;
+  bad.show = 2; bad.views.kit.fit = 'engine/nobody'; bad.stories.tour.timeline[0].state = 'nowhere'; bad.stories.tour.timeline[1].opening = 'sideways'; bad.stories.tour.timeline[2].hold = 'soon';
+  const p = checkShow(bad, objects).map(x => x.path);
+  for (const want of ['/show', '/views/kit/fit', '/stories/tour/timeline/0/state', '/stories/tour/timeline/1/opening', '/stories/tour/timeline/2/hold']) assert.ok(p.includes(want), `${want} in ${p.join(', ')}`);
+  assert.deepEqual(checkShow({ show: 1 }).map(x => x.path), ['']);
+  assert.equal(msOf('3s', 0), 3000); assert.equal(msOf('800ms', 0), 800); assert.equal(msOf(250, 0), 250); assert.ok(Number.isNaN(msOf('soon', 0)));
+});
+
+test('a plan: each step holds 3 s; a then comes a second after; a look\'s name for an object becomes its status', () => {
+  const plan = showPlan(SHOW, 'tour', objects);
+  assert.equal(plan.title, 'The tour');
+  assert.deepEqual(plan.beats.map(b => [b.start, b.end, b.say?.title]), [[0, 3000, 'The studio group'], [3000, 6000, 'Every floor open'], [6000, 9000, 'The engine'], [9000, 12000, 'Back to work']]);
+  assert.equal(plan.duration, 12000);
+  assert.deepEqual(plan.acts.map(a => a.at), [0, 3000, 6000, 7000, 9000]);
+  assert.deepEqual(plan.acts[0].set?.['engine/kit'], { state: 'running', activity: 'working' });
+  assert.deepEqual(plan.acts[3].set?.['engine/kit'], { state: 'running', activity: 'waiting' });
+  assert.throws(() => showPlan(SHOW, 'nowhere', objects), /no story "nowhere"/);
+});
+
+test('at any moment: the statuses set so far (partial on partial), the opening, what is open, the view and when it came', () => {
+  const plan = showPlan(SHOW, 'tour', objects);
+  const a = showAt(plan, 7500);
+  assert.equal(a.step, 2); assert.equal(a.opening, 'one'); assert.equal(a.open, 'engine'); assert.equal(a.view, 'kit'); assert.equal(a.viewSince, 7000); assert.equal(a.prevView, 'engine');
+  assert.deepEqual(a.set['engine/kit'], { state: 'running', activity: 'waiting' });
+  const b = showAt(plan, 9500);
+  assert.equal(b.opening, 'all'); assert.equal(b.open, true); assert.equal(b.view, null);
+  assert.deepEqual(b.set['engine/kit'], { state: 'running', activity: 'working', screen: 'attached' });
+  const inc = showPlan(SHOW, 'incident', objects), c = showAt(inc, 9100);
+  assert.equal((c.set['engine/web'] as { drift?: unknown }).drift, undefined, 'a drift set to null is gone');
+  assert.equal((c.set['engine/lead'] as { screen?: string }).screen, 'quiet');
+});
+
+test('a view\'s frame from the geometry at a pose: a floor, a member\'s station, the whole drawing; fitted to the aspect; zoomed', () => {
+  const geo = stackDocument(model).geo, own: [number, number, number, number] = [-400, -500, 1600, 1200];
+  assert.deepEqual(viewBoxOf(null, geo, model, closedPose(geo), own, 1.6), own);
+  const floor = viewBoxOf({ fit: 'engine' }, geo, model, openPose(geo, 'one', 0), own, 1.6, objects);
+  const kit = viewBoxOf({ fit: 'engine/kit' }, geo, model, openPose(geo, 'one', 0), own, 1.6, objects);
+  assert.ok(Math.abs(floor[2] / floor[3] - 1.6) < 1e-9 && Math.abs(kit[2] / kit[3] - 1.6) < 1e-9, 'fitted to the aspect');
+  assert.ok(kit[2] < floor[2] && floor[2] < own[2], 'a station closer than its floor, closer than the whole');
+  // the floor's frame follows its pose: out, it is lower and further left than in
+  const shut = viewBoxOf({ fit: 'engine' }, geo, model, closedPose(geo), own, 1.6, objects);
+  assert.ok(floor[0] < shut[0] && floor[1] > shut[1]);
+  const z = viewBoxOf({ fit: 'engine/kit', zoom: 2 }, geo, model, closedPose(geo), own, 1.6, objects), k1 = viewBoxOf({ fit: 'engine/kit' }, geo, model, closedPose(geo), own, 1.6, objects);
+  assert.ok(Math.abs(z[2] - k1[2] / 2) < 1e-6);
+});

@@ -16,6 +16,8 @@ export interface StackShown {
   geo: StackGeometry; pose: Pose;
   /** the text it was last drawn from (what a patch compares with: the live drawing carries the player's own attributes) */
   text: string;
+  /** (0.43.0) its own frame (the drawing's viewBox as drawn: a show's camera moves within it) */
+  own: [number, number, number, number];
 }
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -24,7 +26,8 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 export function stackPicture(model: StackModel, theme: string, mode: 'light' | 'dark', opening: StackMode, open: string | true | undefined): { svg: string; shown: StackShown } {
   const geo = stackDocument(model, {}).geo, pose = poseFor(model, geo, opening, open);
   const svg = renderStackSvg(model, { theme, mode, opening, ...(open === undefined ? {} : { open }) }).replace(/<style>[^<]*<\/style>/, '').replace(/ style="/g, ' data-iso-style="');
-  return { svg, shown: { model, theme, mode, opening, open, geo, pose, text: svg } };
+  const vb = /viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg)?.slice(1).map(Number) as [number, number, number, number] | undefined;
+  return { svg, shown: { model, theme, mode, opening, open, geo, pose, text: svg, own: vb ?? [0, 0, 100, 100] } };
 }
 /** its styles and its pose as they are now (the player paints again on a resize or a zoom: never back to an older pose) */
 export function paintShown(root: Element, shown: StackShown): void {
@@ -37,10 +40,10 @@ export function shapeKey(m: StackModel): string {
   return JSON.stringify(m, (k, v) => (k === 'state' || k === 'screen' || k === 'link' || k === 'problems' ? undefined : v));
 }
 /** the floors moved to a new `open`, animated (at once under reduced motion), the agents kept in order as they move */
-export function repose(root: Element, shown: StackShown, open: string | true | undefined, move = 900): void {
+export function repose(root: Element, shown: StackShown, open: string | true | undefined, move = 900, animate = true): void {
   const from = shown.pose, to = poseFor(shown.model, shown.geo, shown.opening, open);
   shown.open = open; shown.pose = to;
-  applyPose(root, shown.geo, shown.opening, to, reduced() ? undefined : from, move);
+  applyPose(root, shown.geo, shown.opening, to, reduced() || !animate ? undefined : from, move);
   followAgents(root, shown.geo);
 }
 /** text as nodes, its data-iso-style put on as CSSOM */
@@ -73,6 +76,21 @@ export function patchStatuses(root: Element, shown: StackShown, next: StackModel
     (was as SVGElement).animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => was.remove();
   }
   shown.model = next; shown.text = text;
+}
+
+/** (0.43.0) A new opening, in place: the drawing's contents swapped for the new opening's (its slot shells and frame), and the
+ *  floors moved there from the pose they had (animated unless `animate` is false or under reduced motion), the agents starting
+ *  beside their plinths and brought forward as their floors pass the floors above. The svg element itself stays. */
+export function reopen(root: Element, shown: StackShown, model: StackModel, opening: StackMode, open: string | true | undefined, animate = true, move = 900): void {
+  const from = shown.pose, next = stackPicture(model, shown.theme, shown.mode, opening, open);
+  const fresh = new DOMParser().parseFromString(next.svg, 'image/svg+xml').documentElement;
+  root.replaceChildren(...Array.from(fresh.childNodes).map(n => document.importNode(n, true)));
+  const vb = fresh.getAttribute('viewBox'); if (vb) root.setAttribute('viewBox', vb);
+  for (const e of Array.from(root.querySelectorAll<SVGElement>('[data-iso-style]'))) e.style.cssText = e.getAttribute('data-iso-style')!;
+  Object.assign(shown, next.shown);
+  for (const g of Array.from(root.querySelectorAll('.g-blocks > .st-agent[data-agent]'))) { const p = root.querySelector(`.g-blocks > [data-item="${CSS.escape(g.getAttribute('data-agent')!)}-plinth"]`); if (p) p.after(g); }
+  applyPose(root, shown.geo, opening, shown.pose, animate && !reduced() ? from : undefined, move);
+  followAgents(root, shown.geo);
 }
 
 /** an agent turning: toward the viewer (true) or back to where it faces (false), 0.7 s; a cut under reduced motion */

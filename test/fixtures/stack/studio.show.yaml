@@ -1,0 +1,70 @@
+# (0.43.0) The studio group's stories as a show (show/1), over the stack stackFromSpaces gives from studio.facts.json.
+show: 1
+title: The studio group
+states:
+  closed: { opening: one, open: null }
+  exploded: { opening: all, open: true }
+  everyone-working:
+    set: { engine/lead: working, engine/kit: working, engine/docs: working, engine/tests: working, town/mayor: working, town/builder: working, town/painter: working, switch/operator: working, switch/router: working, studio/gm: working }
+  everyone-asleep:
+    set: { engine/lead: asleep, engine/kit: asleep, engine/docs: asleep, engine/tests: asleep, town/mayor: asleep, town/builder: asleep, town/painter: asleep, switch/operator: asleep, switch/router: asleep, studio/gm: asleep }
+views:
+  engine: { fit: engine }
+  kit: { fit: engine/kit }
+  town: { fit: town }
+stories:
+  tour:
+    title: The tour
+    timeline:
+      - say: { title: The studio group, text: Three workspaces, a group manager on the roof, one schedule. }
+        state: closed
+        view: null
+        set: { engine/kit: working, engine/web: { state: healthy, drift: null } }
+      - say: { title: Every floor open, text: The floors slide out while the camera pulls back to fit the whole group. }
+        state: exploded
+      - say: { title: The engine, text: The engine slides out and the camera frames it; then kit needs a person. }
+        opening: one
+        open: engine
+        view: engine
+        then:
+          - { view: kit, set: { engine/kit: needs-you } }
+      - say: { title: Back to work, text: "Answered: a person attached to kit's conversation; kit works again." }
+        state: exploded
+        view: null
+        set: { engine/kit: { state: running, activity: working, screen: attached } }
+  incident:
+    title: An incident
+    timeline:
+      - say: { title: All quiet, text: Every floor open, everyone at work. }
+        state: everyone-working
+        opening: all
+        open: true
+        view: null
+      - say: { title: kit needs you, text: "kit stops for a person (its screen: asked)." }
+        view: engine
+        set: { engine/kit: needs-you }
+      - say: { title: And the web service drifts, text: The running web service differs from its file. }
+        set: { engine/web: { drift: { kind: differs, text: port 8180 in the file, 8181 running } }, engine/lead: { screen: new } }
+      - say: { title: Recovered, text: A person attached to kit and answered; the drift is fixed. }
+        view: null
+        set: { engine/kit: { state: running, activity: working, screen: attached }, engine/lead: { screen: quiet }, engine/web: { drift: null } }
+  morning:
+    title: A busy morning
+    timeline:
+      - say: { title: Night, text: Everyone asleep, every floor in. }
+        state: everyone-asleep
+        opening: one
+        open: null
+        view: null
+        set: { studio/nightly: idle }
+      - say: { title: The schedule fires, text: nightly prompts the group manager. }
+        set: { studio/nightly: working, studio/gm: { link: connecting } }
+        then:
+          - { set: { studio/gm: { state: running, activity: working, link: connected, screen: new } } }
+      - say: { title: The managers wake, text: The floors slide out as the camera pulls back. }
+        state: exploded
+        set: { engine/lead: working, town/mayor: working, switch/operator: working }
+      - say: { title: Everyone at work, text: The managers start their workers. }
+        state: everyone-working
+        then:
+          - { set: { studio/nightly: idle } }

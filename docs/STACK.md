@@ -191,6 +191,48 @@ and its keyframes show one copy or the other.
   opening, mode, theme or a model of another shape is drawn anew.
 - Pointed at (or focused: agents are in the tab order), an agent turns to the viewer, and back half a second after.
 
+## Shows (0.43.0)
+
+A **show** is a story told over a stack: named **states** (an opening and statuses), named **views** (what the camera
+frames), and a **timeline** of steps that play in order, each easing from the last. It is plain data (show/1, YAML or JSON).
+
+```yaml
+show: 1
+states:
+  closed:   { opening: one, open: null }
+  exploded: { opening: all, open: true }
+views:
+  engine: { fit: engine }              # a floor
+  kit:    { fit: engine/kit }          # a member's station; margin (px) and zoom as wanted
+stories:
+  tour:
+    title: The tour
+    timeline:
+      - { say: { title: The studio group }, state: closed, view: null, set: { engine/kit: working } }
+      - { say: Every floor open, state: exploded }
+      - { say: The engine, opening: one, open: engine, view: engine, then: [ { view: kit, set: { engine/kit: needs-you } } ] }
+```
+
+- A **step** may name a `state`, set its own `opening`, `open` (`null`: closed) and `set` (statuses by object id: a status, or
+  a look's name for short: `needs-you`), a `view` (`null`: the whole drawing), what it `say`s (a title, or `{ title, text }`),
+  how long it `hold`s (default `3s`), and `then`: changes that follow it, each a second (`after`) after the one before. What a
+  step doesn't mention stays as it was. A show has a `timeline`, or `stories` by name, each with its own.
+- **The camera**: a view `fit`s `all`, a floor (a workspace's id) or a member's station, with a `margin` and a `zoom`; it is
+  framed from the stack's geometry at its pose (`viewBoxOf`), fitted to the element's shape, and eases from the last view
+  (`CAMERA_MS`, as a function of the time: a show can be sought anywhere).
+- `checkShow(doc, objects?)` gives every fault with its path (an unknown id, state or view among them); `showPlan(doc, story?,
+  objects?)` the steps' times and every change's moment; `showAt(plan, ms)` what the stack shows then.
+
+**In `<isometric-diagram>`**: `el.show = doc` (the text or the object) over `el.stack` (and `el.objects`), the `story`
+attribute choosing a story. The steps are the transport's beats: `controls` (play, pause, back, next, the scrubber with the
+steps marked, the caption), `autoplay`, `loop`, and with `links` a URL's `#step=N` starts at that step. `el.seek(3)` (a step,
+from 1) or `el.seek('6s')`; a `step` event as each step begins (`detail.step`). Played forward, each change moves: statuses
+crossfade, floors slide, the camera eases; sought or stepped back, it cuts. A show that changes the building itself (another
+model) is not yet a show's: a host sets `el.stack` for that.
+
+**A new opening in place** (0.43.0): outside a show too, a new `opening` for the same model swaps the drawing's contents (its
+slot shells, its frame) and moves the floors there from where they were, the agents kept in painting order.
+
 ## A block (0.38.0)
 
 `block/1` puts several stacks on one block: the buildings stand in a row along the back of a plate, a door from each onto

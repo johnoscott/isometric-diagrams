@@ -2,6 +2,14 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.43.0 — shows: states, views and a timeline over a stack; a new opening in place
+
+- show/1: named states, named views (the camera fits a floor, a station or the whole drawing) and a timeline of steps, or
+  stories; `checkShow`, `showPlan`, `showAt`, `viewBoxOf`.
+- `el.show` in `<isometric-diagram>` plays one with the transport (controls, autoplay, loop, `#step=N`), `el.seek()` and a
+  `step` event; played forward each change moves, sought it cuts.
+- A new opening for the same stack moves its floors there in place.
+
 ## 0.42.0 — a group's objects and statuses; members drawn as agents; painted back to front; `el.set()`
 
 - An object model over stack/1: `stackFromSpaces(group, spaces, o)` builds a group's model and its objects (kinds, ids from

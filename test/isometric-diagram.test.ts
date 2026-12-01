@@ -641,10 +641,11 @@ test('a stack in the element (0.40.0): the opening changed by attribute, a fault
   await d.ev(`${S} el.stack = ${JSON.stringify(FOUR_FLOORS)};`);
   await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('svg [data-lettering]')`, 'the stack drawn');
   const closed = await d.ev<string>(`${S} return f2();`);
-  const all = await d.ev<string>(`${S} el.setAttribute('opening', 'all'); el.setAttribute('open', ''); await tick(80); return f2();`);
-  const drawers = await d.ev<string>(`${S} el.setAttribute('opening', 'drawers'); await tick(80); return f2();`);
+  const all = await d.ev<string>(`${S} el.setAttribute('opening', 'all'); el.setAttribute('open', ''); await tick(1500); return f2();`);
+  const drawers = await d.ev<string>(`${S} el.setAttribute('opening', 'drawers'); await tick(1500); return f2();`);
+  // ((0.43.0) a new opening moves in place: read once the floors are there)
   assert.equal(new Set([closed, all, drawers]).size, 3, 'closed, all and drawers, each its own pose');
-  const one = await d.ev<string>(`${S} el.setAttribute('opening', 'one'); el.setAttribute('open', '${FOUR_FLOORS.floors[2].id}'); await tick(80); return f2();`);
+  const one = await d.ev<string>(`${S} el.setAttribute('opening', 'one'); el.setAttribute('open', '${FOUR_FLOORS.floors[2].id}'); await tick(1500); return f2();`);
   assert.notEqual(one, closed, 'one: that floor out');
   const fault = await d.ev<string>(`${S} el.setAttribute('opening', 'sideways'); await tick(80); return r.querySelector('.iso-play-problem')?.textContent ?? '';`);
   assert.match(fault, /no opening "sideways"/);
@@ -870,4 +871,46 @@ test('a stack of agents in the element (0.42.0): pointed at, an agent turns to t
   const moving = await d.ev<{ n: number; calm: boolean }>(`${S42} return { n: svg().querySelector('[data-agent="engine--kit"]').getAnimations({ subtree: true }).length, calm: matchMedia('(prefers-reduced-motion: reduce)').matches };`);
   // (none under reduced motion)
   if (moving.calm) assert.equal(moving.n, 0); else assert.ok(moving.n >= 1, `${moving.n} animations`);
+}));
+
+// ---------- 0.43.0: a show over the stack: states, views, a timeline; the transport, seeking, the step event ----------
+const SHOW_TEXT = read('test/fixtures/stack/studio.show.yaml');
+
+test('a show in the element (0.43.0): its steps as the transport\'s; sought, the stack and the camera are the step\'s; stepped back, it cuts; played, it moves in place', opts, page(`<isometric-diagram mode="light" controls story="tour"></isometric-diagram>`, async d => {
+  await d.ev(`${S42} window.__steps = []; el.addEventListener('step', e => __steps.push(e.detail.step)); el.objects = ${JSON.stringify(STUDIO.objects)}; el.stack = ${JSON.stringify(STUDIO.model)}; el.show = ${JSON.stringify(SHOW_TEXT)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .st-agent')`, 'the show drawn');
+  const shape = await d.ev<{ dots: number; title: string }>(`${S42} await tick(100); return { dots: r.querySelectorAll('.iso-play-dots button, .iso-play-dots [data-go]').length, title: r.querySelector('.iso-play-say')?.textContent ?? '' };`);
+  assert.ok(shape.title.includes('The studio group'), `the first step's caption (${shape.title})`);
+  // sought into step 3's then: the engine out, kit needs a person, the camera on kit
+  const s3 = await d.ev<Record<string, unknown>>(`${S42} const own = svg().getAttribute('viewBox').split(' ').map(Number); svg().__mine = 1; el.seek('7.9s'); await tick(120);
+    const s = svg(), m = new DOMMatrix(getComputedStyle(s.querySelector('.g-blocks > .st-f0')).transform), vb = s.getAttribute('viewBox').split(' ').map(Number);
+    return { same: s.__mine === 1, engineOut: m.e < -100, kit: s.querySelector('[data-agent="engine--kit"]').getAttribute('data-eyes'), closer: vb[2] < own[2] * 0.7, steps: __steps.slice() };`);
+  assert.deepEqual({ ...s3, steps: undefined }, { same: true, engineOut: true, kit: 'needs-you', closer: true, steps: undefined });
+  assert.equal((s3.steps as number[]).at(-1), 3, 'the step event: 3');
+  // stepped back to 1: closed, kit working, the whole drawing; at once (nothing moves)
+  const s1 = await d.ev<Record<string, unknown>>(`${S42} el.seek(1); await tick(80); const s = svg(), m = new DOMMatrix(getComputedStyle(s.querySelector('.g-blocks > .st-f0')).transform);
+    return { closed: Math.abs(m.e) < 1, kit: s.querySelector('[data-agent="engine--kit"]').getAttribute('data-eyes'), moving: s.getAnimations({ subtree: true }).filter(a => a.effect.getTiming().iterations !== Infinity && a.playState === 'running').length };`);
+  assert.deepEqual(s1, { closed: true, kit: 'working', moving: 0 });
+  // played from step 1 into step 2: every floor out, in place, the floors moving
+  const play = await d.ev<{ same: boolean; moved: boolean; out: boolean; calm: boolean }>(`${S42} const s = svg(); s.__mine = 2; el.seek('2.7s'); el.transport.play(); await tick(650);
+    const moved = s.getAnimations({ subtree: true }).some(a => a.effect.getTiming().iterations !== Infinity && a.effect.target?.classList?.contains('st-f1'));
+    await tick(1700); el.transport.pause(); const m = new DOMMatrix(getComputedStyle(svg().querySelector('.g-blocks > .st-f0')).transform);
+    return { same: svg().__mine === 2, moved, out: m.e < -100, calm: matchMedia('(prefers-reduced-motion: reduce)').matches };`);
+  assert.equal(play.same, true, 'in place'); assert.equal(play.out, true, 'every floor out');
+  assert.equal(play.moved, !play.calm, 'the floors move (at once under reduced motion)');
+  // a fault said
+  const bad = await d.ev<string>(`${S42} el.show = { show: 1, stories: { tour: { timeline: [{ view: 'nowhere' }] } } }; await tick(80); return r.querySelector('.iso-play-problem')?.textContent ?? '';`);
+  assert.match(bad, /view/);
+}));
+
+test('a stack in the element (0.43.0): a new opening, the same model, moves the floors there in place, from where they were', opts, page(`<isometric-diagram mode="light" opening="one" open="engine"></isometric-diagram>`, async d => {
+  await d.ev(`${S42} el.objects = ${JSON.stringify(STUDIO.objects)}; el.stack = ${JSON.stringify(STUDIO.model)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .st-agent')`, 'drawn');
+  const r = await d.ev<{ same: boolean; moving: boolean; slots: number; out: boolean; calm: boolean }>(`${S42} await tick(1000); const s = svg(); s.__mine = 1;
+    el.setAttribute('opening', 'all'); el.setAttribute('open', ''); await tick(120);
+    const moving = svg().getAnimations({ subtree: true }).some(a => a.effect.getTiming().iterations !== Infinity && /st-f\\d/.test(a.effect.target?.getAttribute?.('class') ?? ''));
+    await tick(1800); const m = new DOMMatrix(getComputedStyle(svg().querySelector('.g-blocks > .st-f2')).transform);
+    return { same: svg().__mine === 1, moving, slots: svg().querySelectorAll('.st-slot').length, out: m.e < -100, calm: matchMedia('(prefers-reduced-motion: reduce)').matches };`);
+  assert.equal(r.same, true, 'the same svg'); assert.equal(r.out, true, 'every floor out'); assert.ok(r.slots >= 1, 'the opening\'s slot shells');
+  assert.equal(r.moving, !r.calm, 'moving (at once under reduced motion)');
 }));

@@ -4,6 +4,9 @@ export type { Avatar, Tone, Glyph, ResourceKind, Resource, Member, Floor, StackM
 // (0.42.0) the object model: kinds, ids from a group's files, statuses and their looks
 export { KINDS, LOOKS, LOOK_STATES, modelIdOf, objectsFromSpace, stackFromSpaces, lookOf, statusFor, rollUp, applyStatuses } from './objects.ts';
 export type { Kind, Look, StackObject, SpaceFacts, GroupFacts, ItemStatus, GroupState, StackFromSpacesOptions } from './objects.ts';
+// (0.43.0) shows: states, views and a timeline over a stack
+export { checkShow, showPlan, showAt, viewBoxOf, easeView, msOf, CAMERA_MS, THEN_AFTER } from './show.ts';
+export type { ShowDoc, ShowState, ShowView, ShowStep, ShowStory, ShowPlan, ShowAct, ShowAt, ShowProblem } from './show.ts';
 // (0.42.0) members drawn as agents; their marks are the host's
 export { registerAgentMarks, agentParts, agentFacing, agentHeight, AGENT_YAW, AGENT_DEFAULTS, AGENT_MOTION_CSS } from './agent.ts';
 export type { AgentLook } from './agent.ts';

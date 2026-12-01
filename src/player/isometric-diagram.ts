@@ -23,7 +23,10 @@ import { COMPARE_CSS, mountCompare, type ComparePlayer } from '../iso-viewer/com
 import { mountPlayer, playersMoved, PLAY_CSS, type Player } from '../iso-viewer/play.ts';
 import type { Transport } from '../iso-viewer/transport.ts';
 import type { Played } from '../iso-viewer/play.ts';
-import { stackPicture, paintShown, shapeKey, repose, patchStatuses, turnAgent, type StackShown } from './stack-live.ts';
+import { stackPicture, paintShown, shapeKey, repose, reopen, patchStatuses, turnAgent, type StackShown } from './stack-live.ts';
+import { ShowPaint, showTimeline } from './stack-show.ts';
+import { showPlan, msOf, type ShowDoc } from '../iso-systems/stack/show.ts';
+import { parse as parseYaml } from 'yaml';
 import { AGENT_MOTION_CSS } from '../iso-systems/stack/agent.ts';
 import { applyStatuses, lookOf, modelIdOf, type ItemStatus, type StackObject } from '../iso-systems/stack/objects.ts';
 import { membersOf } from '../iso-systems/stack/paint.ts';
@@ -53,7 +56,7 @@ let sheet: CSSStyleSheet | undefined;
 const Base = (typeof HTMLElement === 'function' ? HTMLElement : class {}) as typeof HTMLElement;
 
 export class IsometricDiagram extends Base {
-  static readonly observedAttributes = ['ambient', 'autoplay', 'compare', 'controls', 'expand', 'label', 'loop', 'mode', 'open', 'opening', 'rate', 'reduced-motion', 'scene', 'treatment', 'zoom'];
+  static readonly observedAttributes = ['ambient', 'autoplay', 'compare', 'controls', 'expand', 'label', 'loop', 'mode', 'open', 'opening', 'rate', 'reduced-motion', 'scene', 'story', 'treatment', 'zoom'];
   #source: string | undefined;
   #stack: StackModel | undefined;
   /** (0.42.0) what the stack shows now (drawn, then changed in place), its objects, the statuses set so far, the turns */
@@ -61,6 +64,10 @@ export class IsometricDiagram extends Base {
   #objects: StackObject[] | undefined;
   readonly #statuses = new Map<string, ItemStatus>();
   #agentsHeard = false;
+  /** (0.43.0) a show over the stack, and its paint */
+  #show: ShowDoc | undefined;
+  #showPaint: ShowPaint | undefined;
+  readonly #painted = new WeakSet<Element>();
   #picture: Picture | undefined;
   /** the picture's own stylesheet, adopted beside the player's */
   #own: CSSStyleSheet | undefined;
@@ -135,6 +142,16 @@ export class IsometricDiagram extends Base {
     }
     this.#stack = Object.keys(words).length && this.#objects ? applyStatuses(m, this.#objects, words) : m;
     this.#later();
+  }
+  /** (0.43.0) a show over the stack (show/1: states, views, a timeline or stories; YAML or JSON text, or the object): played
+   *  with the transport (`controls`, `autoplay`, `loop`), the `story` attribute choosing a story, `#step=N` with `links` */
+  get show(): ShowDoc | undefined { return this.#show; }
+  set show(v: ShowDoc | string | undefined) { this.#show = typeof v === 'string' ? parseYaml(v) as ShowDoc : v; this.#end(); this.#later(); }
+  /** (0.43.0) a show's step (from 1) or a time ('6s', '800ms') */
+  seek(to: number | string): void {
+    const tr = this.#player?.transport; if (!tr) return;
+    if (typeof to === 'number') { const b = tr.timeline.beats[Math.max(0, Math.min(tr.timeline.beats.length - 1, to - 1))]; if (b) tr.seek(b.start); }
+    else { const ms = msOf(to, NaN); if (!Number.isNaN(ms)) tr.seek(ms); }
   }
   /** (0.41.0) a host's own SVG picture and its CSS (a space's: renderParts from space-render.js), shown with the element's fit,
    *  zoom, pan and Enlarge. Its style elements and style attributes are taken out and put on as CSSOM, so a page that takes no
@@ -230,7 +247,12 @@ export class IsometricDiagram extends Base {
     // (0.42.0) the same stack, the same opening, mode and theme, its shape unchanged: changed in place (a new open moves the
     // floors there; new statuses swap what they change); anything else is drawn anew
     const s = this.#shown, root = this.#shadow?.querySelector('.iso-play-stage svg');
-    if (this.#player && this.#kind === 'stack' && s && root && s.mode === mode && s.theme === this.theme && s.opening === (this.getAttribute('opening') ?? 'one') && shapeKey(s.model) === shapeKey(this.#stack!)) {
+    // (0.43.0) a new opening, the same model: its drawing swapped in place, the floors moved from where they were
+    if (!this.#show && this.#player && this.#kind === 'stack' && s && root && s.mode === mode && s.theme === this.theme && s.opening !== (this.getAttribute('opening') ?? 'one') && shapeKey(s.model) === shapeKey(this.#stack!) && OPENINGS.includes(this.getAttribute('opening') as StackMode ?? 'one')) {
+      try { reopen(root, s, this.#stack!, (this.getAttribute('opening') ?? 'one') as StackMode, openOf(this.getAttribute('open'))); } catch (e) { this.#problem(e as Error); }
+      return;
+    }
+    if (!this.#show && this.#player && this.#kind === 'stack' && s && root && s.mode === mode && s.theme === this.theme && s.opening === (this.getAttribute('opening') ?? 'one') && shapeKey(s.model) === shapeKey(this.#stack!)) {
       try {
         const open = openOf(this.getAttribute('open'));
         if (s.model !== this.#stack) patchStatuses(root, s, this.#stack!);
@@ -248,9 +270,22 @@ export class IsometricDiagram extends Base {
     this.#still = false;
     this.#frame!.classList.add('iso-boxed');
     this.#name = this.getAttribute('label') ?? this.#stack!.marking ?? 'Stack';
+    // (0.43.0) a show: its plan as the player's timeline, its paint over the stack's
+    let tl: ReturnType<typeof showTimeline> | undefined;
+    if (this.#show) {
+      try {
+        const plan = showPlan(this.#show, this.getAttribute('story') ?? undefined, this.#objects);
+        tl = showTimeline(plan);
+        const story = this.getAttribute('story');
+        this.#showPaint = new ShowPaint(plan, this.#stack!, this.#objects, () => this.#shown, i => this.dispatchEvent(new CustomEvent('step', { detail: { index: i, step: i + 1, ...(story ? { story } : {}) } })));
+      } catch (e) { this.#problem(e as Error); return; }
+    } else this.#showPaint = undefined;
+    const link = tl && this.hasAttribute('links') ? linkOf(location.hash, tl) : undefined, at = this.getAttribute('autoplay');
     this.#player = mountPlayer(this.#full?.open ? this.#full : this.#frame!, {
-      scene: played, mode, label: this.#name, zoom: this.getAttribute('zoom') !== 'off', controls: false, autoplay: false,
+      scene: played, mode, label: this.#name, zoom: this.getAttribute('zoom') !== 'off',
+      ...(tl ? { timeline: tl, controls: this.hasAttribute('controls'), loop: this.hasAttribute('loop'), autoplay: link ? false : at === 'visible' ? 'visible' as const : at !== null } : { controls: false, autoplay: false }),
     });
+    if (tl) { const tr = this.#player.transport, tell = (type: string, detail?: unknown) => this.dispatchEvent(new CustomEvent(type, { detail })); for (const k of ['play', 'pause', 'end', 'loop'] as const) tr.on(k, () => tell(k)); if (link) tr.seek(link.at); }
     this.#corner();
     this.dispatchEvent(new CustomEvent('isometric-ready'));
   }
@@ -263,7 +298,12 @@ export class IsometricDiagram extends Base {
     const vb = /viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg);
     if (!vb) throw new Error('the stack has no view');
     this.#shown = shown;
-    return { id: `stack:${m.id}`, rendered: { svg, viewBox: vb.slice(1).map(Number) } as unknown as Played['rendered'], paint: root => { if (this.#shown) paintShown(root, this.#shown); } };
+    return { id: `stack:${m.id}`, rendered: { svg, viewBox: vb.slice(1).map(Number) } as unknown as Played['rendered'], paint: (root, t) => {
+      if (!this.#shown) return;
+      // (a show paints its own pose and camera; the stack's styles go on once a picture)
+      if (!this.#showPaint || !this.#painted.has(root)) { paintShown(root, this.#shown); this.#painted.add(root); }
+      this.#showPaint?.paint(root, t ?? 0, !!this.#player?.transport.playing);
+    } };
   }
   /** (0.42.0) an agent turns toward the viewer while pointed at or focused, and back half a second after */
   #hearAgents(root: ShadowRoot) {
