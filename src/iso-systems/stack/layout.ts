@@ -46,7 +46,12 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
   // (0.49.0) the lead in the middle of the floor's back side, facing its team; the members in rows in front of it, all facing
   // the lead's side (each at its own screen): the floor as deep as its rows need, as wide as its widest row
   const clear0 = H - T + 0.5, rows = Math.max(1, ...m.floors.map(f => Math.ceil((f.members?.length ?? 0) / PER_ROW)));
-  const row0 = clear0 + PLINTH[1] + AISLE, D = Math.max(8, row0 + (rows - 1) * ROW + PLINTH[1] + 0.3);
+  // (0.49.2) the manager's place: in front of the back strip by as much as it is tall, so nothing of it (its head, its screen) is
+  // under the slab above when its floor is open. On screen a point at height z over a floor shows in front of the slab above's
+  // front edge (the strip's, H − T in, at the headroom H − T) when it is at least 2z − (H − T) in from the back: its top is the
+  // platform and the agent (or the avatar) over its foot. The members' rows in front of it; the floor as deep as that takes
+  const lead0 = Math.max(clear0, 2 * (PLATFORM + (m.agents ? agentHeight(m.agents) : 1.4)) - (H - T) - (m.agents ? AGENT_FOOT[1] : 0.95) + 0.3);
+  const row0 = lead0 + PLINTH[1] + AISLE, D = Math.max(8, row0 + (rows - 1) * ROW + PLINTH[1] + 0.3);
   const most = Math.max(1, ...m.floors.map(f => Math.min(PER_ROW, f.members?.length ?? 0) + (f.kind === 'base' ? (f.resources?.length ?? 0) / 2 : 0)), (m.roof?.members?.length ?? 0) + 1);
   const W = Math.max(22, Math.ceil(most * SLOT + 2));
   const floorIds = [...m.floors.map(f => f.id), `${m.id}-roof`];
@@ -91,8 +96,8 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
     // (0.49.0) the manager's place: the middle of the back side, clear of the strip, facing its team; null: the empty desk there,
     // with the model's words
     const mx = W / 2 - PLINTH[0] / 2;
-    if (f.manager) kids.push(memberNode(k, f.manager, [mx, clear], ghost));
-    else if (f.manager === null) kids.push({ id: mine(k, `${f.id}-desk`), asset: 'block', role: 'slab', ghost: true, size: [2.0, 1.4, 0.7], at: [mx + 0.8, clear + 0.8], label: m.words.emptyDesk, ...(m.words.emptyDeskSub ? { sub: m.words.emptyDeskSub } : {}) });
+    if (f.manager) kids.push(memberNode(k, f.manager, [mx, lead0], ghost));
+    else if (f.manager === null) kids.push({ id: mine(k, `${f.id}-desk`), asset: 'block', role: 'slab', ghost: true, size: [2.0, 1.4, 0.7], at: [mx + 0.8, lead0 + 0.8], label: m.words.emptyDesk, ...(m.words.emptyDeskSub ? { sub: m.words.emptyDeskSub } : {}) });
     // the members: rows of up to PER_ROW in front of the lead, the aisle clear; each seat fixed by its index, filling a row from
     // the lead's middle outward (left of it, right of it, then the outer two), so a member added at the end moves no one
     (f.members ?? []).forEach((x, i) => { const r = Math.floor(i / PER_ROW), c = SEATS[i % PER_ROW]; kids.push(memberNode(k, x, [W / 2 + c * SLOT - PLINTH[0] / 2, row0 + r * ROW], ghost)); });

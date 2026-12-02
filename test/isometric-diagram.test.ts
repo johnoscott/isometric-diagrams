@@ -849,7 +849,8 @@ test('a stack of agents in the element (0.42.0): a new open moves the floors in 
       if (mine >= 0 && slab >= 0) return { covered: true, mine: mine < slab };
     }
     return { covered: false, mine: false };`);
-  assert.deepEqual(top, { covered: true, mine: true });
+  // ((0.49.2) at rest a floor's manager is clear of the slab above (the test 'nothing under a slab'): where they meet, it is in front)
+  assert.ok(!top.covered || top.mine, 'where an agent meets the slab above, it is painted over it');
   // closed again: back with its floor
   const back = await d.ev<string>(`${S42} el.removeAttribute('open'); await tick(1600); let p = svg().querySelector('[data-agent="town--mayor"]').previousElementSibling; while (p.classList.contains('st-agent')) p = p.previousElementSibling; return /st-f(\\d+)/.exec(p.getAttribute('class'))[1];`);
   assert.equal(back, '1');
@@ -1127,6 +1128,27 @@ test('a stack\'s words (0.49.1): each over its own floor (never another), on no 
       assert.ok(got.labels >= (what === 'folded' ? 6 : 12), `${what}: every label shows (${got.labels})`);
     }
   }
+}));
+
+// (0.49.2) a floor's manager stands at the back of its team, in front of the slab above's overhang by as much as it is tall
+test('nothing under a slab (0.49.2): with a floor open, none of its agents, nor any name, is under a higher floor\'s slab; each floor alone, and all', opts, page(`<isometric-diagram mode="light" opening="one" open="engine"></isometric-diagram>`, async d => {
+  const check = (open: string, opening: string) => `${S42} el.setAttribute('opening', '${opening}'); el.setAttribute('open', '${open}'); await tick(2600);
+    const quad = e => { const b = e.getBBox(), m = e.getScreenCTM(); return [[b.x + 2, b.y + 2], [b.x + b.width - 2, b.y + 2], [b.x + b.width - 2, b.y + b.height - 2], [b.x + 2, b.y + b.height - 2]].map(([x, y]) => { const q = new DOMPoint(x, y).matrixTransform(m); return [q.x, q.y]; }); };
+    const poly = e => { const m = e.getScreenCTM(); return e.getAttribute('points').trim().split(/\\s+/).map(t => { const [x, y] = t.split(',').map(Number), q = new DOMPoint(x, y).matrixTransform(m); return [q.x, q.y]; }); };
+    const rq = r => [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
+    const meet = (A, B) => { for (const P of [A, B]) for (let i = 0; i < P.length; i++) { const q = P[(i + 1) % P.length], nx = q[1] - P[i][1], ny = P[i][0] - q[0], l = Math.hypot(nx, ny) || 1; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const p of A) { const v = (p[0] * nx + p[1] * ny) / l; a0 = Math.min(a0, v); a1 = Math.max(a1, v); } for (const p of B) { const v = (p[0] * nx + p[1] * ny) / l; b0 = Math.min(b0, v); b1 = Math.max(b1, v); } if (a1 <= b0 + 1 || b1 <= a0 + 1) return false; } return true; };
+    const fl = e => { for (let x = e; x && x !== svg(); x = x.parentElement) { const c = [...x.classList].find(c => /^st-f\\d+$/.test(c)); if (c) return Number(c.slice(4)); } };
+    const slabs = new Map(); for (const t of svg().querySelectorAll('[data-part="block"] .blk > polygon.top')) { const k = fl(t), q = poly(t), ar = Math.abs(q.reduce((a, p, i) => { const n = q[(i + 1) % q.length]; return a + p[0] * n[1] - n[0] * p[1]; }, 0)); if (k !== undefined && (!slabs.has(k) || slabs.get(k).ar < ar)) slabs.set(k, { ar, faces: [...t.parentElement.querySelectorAll('polygon')].map(poly) }); }
+    const ids = ${JSON.stringify(GROUP_LABELS.floors.map((f: { id: string }) => f.id))}, openK = '${opening}' === 'all' ? -1 : ids.indexOf('${open}'), hits = [];
+    for (const a of svg().querySelectorAll('.g-blocks [data-agent]:not(.st-late)')) { const k = fl(a); if (k === undefined || k >= ids.length || (openK >= 0 && k !== openK)) continue;
+      if ([...slabs].some(([j, s]) => j > k && s.faces.some(f => meet(quad(a), f)))) hits.push('agent ' + a.getAttribute('data-agent')); }
+    for (const g of svg().querySelectorAll('.g-labels [data-part="label"] > g')) { const l = g.closest('[class*="st-lab"]'); if (l && +getComputedStyle(l).opacity <= 0.5) continue; const k = fl(g); if (k === undefined) continue;
+      if ([...slabs].some(([j, s]) => j > k && s.faces.some(f => meet(rq(g.getBoundingClientRect()), f)))) hits.push('name ' + g.getAttribute('data-id')); }
+    return hits;`;
+  await d.ev(`${S42} el.stack = ${JSON.stringify(GROUP_LABELS)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .g-labels text')`, 'drawn');
+  for (const [open, opening] of [['engine', 'one'], ['town', 'one'], ['switch', 'one'], ['', 'all']] as const)
+    assert.deepEqual(await d.ev<string[]>(check(open, opening)), [], `${opening} ${open}`);
 }));
 
 test('a building in a show, stepped (0.48.0): next moves to it staged (floors first, the members after); back moves back the same way; a scrub cuts', opts, page(`<isometric-diagram mode="light" controls></isometric-diagram>`, async d => {

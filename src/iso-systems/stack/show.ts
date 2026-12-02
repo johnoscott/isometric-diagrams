@@ -149,9 +149,17 @@ export function showAt(plan: ShowPlan, t: number): ShowAt {
 /** A view's frame, in the drawing's units, at a pose: what it fits (a floor, a member's station, or the whole drawing: `own`),
  *  its margin, fitted to an aspect (width / height) and zoomed. Measured from the stack's geometry, not the page. */
 export function viewBoxOf(view: ShowView | null | undefined, geo: StackGeometry, model: StackModel, pose: Pose, own: [number, number, number, number], aspect: number, objects?: StackObject[]): [number, number, number, number] {
-  if (!view || view.fit === 'all') return own;
-  const modelId = objects?.find(o => o.id === view.fit)?.modelId ?? view.fit.replace(/\//g, '--');
   const u = (k: number) => pose[k]?.u ?? 0, zz = (k: number) => pose[k]?.z ?? 0, tall = geo.agents ? agentHeight(model.agents) + 0.6 : 1.8;
+  // (0.49.2) the whole drawing as posed: its own frame (the closed drawing, its core and words) and every floor where the pose puts
+  // it (opened all, the staircase reaches out of the closed drawing's frame), fitted to the aspect
+  if (!view || view.fit === 'all') {
+    const pts = geo.floors.flatMap((_, k) => [0, geo.W].flatMap(x => [u(k), geo.D + u(k)].flatMap(y => [geo.Z[k] + zz(k), geo.Z[k] + zz(k) + geo.T + 0.7 + tall].map(z => iso(x, y, z)))));
+    const x0 = Math.min(own[0], ...pts.map(q => q[0] - 30)), y0 = Math.min(own[1], ...pts.map(q => q[1] - 30)), x1 = Math.max(own[0] + own[2], ...pts.map(q => q[0] + 30)), y1 = Math.max(own[1] + own[3], ...pts.map(q => q[1] + 30));
+    if (x0 >= own[0] && y0 >= own[1] && x1 <= own[0] + own[2] && y1 <= own[1] + own[3]) return own;
+    const w = x1 - x0, h = y1 - y0, Wd = Math.max(w, h * aspect), Hd = Wd / aspect;
+    return [(x0 + x1) / 2 - Wd / 2, (y0 + y1) / 2 - Hd / 2, Wd, Hd];
+  }
+  const modelId = objects?.find(o => o.id === view.fit)?.modelId ?? view.fit.replace(/\//g, '--');
   let box: [number, number, number, number, number, number] | undefined, pad = view.margin;
   const k = geo.floors.indexOf(modelId);
   if (k >= 0) { box = [0, u(k), geo.Z[k] + zz(k), geo.W, geo.D + u(k), geo.Z[k] + zz(k) + geo.T + 0.7 + tall]; pad ??= 30; }

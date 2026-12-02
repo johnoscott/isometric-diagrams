@@ -47,8 +47,13 @@ test('at any moment: the statuses set so far (partial on partial), the opening, 
 });
 
 test('a view\'s frame from the geometry at a pose: a floor, a member\'s station, the whole drawing; fitted to the aspect; zoomed', () => {
-  const geo = stackDocument(model).geo, own: [number, number, number, number] = [-400, -500, 1600, 1200];
-  assert.deepEqual(viewBoxOf(null, geo, model, closedPose(geo), own, 1.6), own);
+  // (0.49.2) the whole drawing: its own frame where the stack as posed fits in it (closed, as drawn); opened all, the staircase
+  // reaches out of the closed frame, and the frame takes it in whole (own, and every floor where the pose puts it)
+  const geo = stackDocument(model).geo, own = viewBoxOf(null, geo, model, closedPose(geo), [0, 0, 1, 1], 1.6);
+  assert.deepEqual(viewBoxOf(null, geo, model, closedPose(geo), own, 1.6), own, 'closed: its own frame');
+  const all = viewBoxOf(null, geo, model, openPose(geo, 'all'), own, 1.6);
+  assert.ok(all[0] <= own[0] && all[1] <= own[1] && all[0] + all[2] >= own[0] + own[2] && all[1] + all[3] >= own[1] + own[3] && all[2] > own[2], 'opened all: own, and more');
+  assert.ok(Math.abs(all[2] / all[3] - 1.6) < 1e-9, 'fitted to the aspect');
   const floor = viewBoxOf({ fit: 'engine' }, geo, model, openPose(geo, 'one', 0), own, 1.6, objects);
   const kit = viewBoxOf({ fit: 'engine/kit' }, geo, model, openPose(geo, 'one', 0), own, 1.6, objects);
   assert.ok(Math.abs(floor[2] / floor[3] - 1.6) < 1e-9 && Math.abs(kit[2] / kit[3] - 1.6) < 1e-9, 'fitted to the aspect');

@@ -274,7 +274,7 @@ export function fitLabels(root: Element): void {
       const clearAbove = (e: Pt) => { const r = at(e); return !above.some(P => meet(r, P)); };
       // (a desk's words also within its floor's ends, where they are no wider than it)
       const pastEnds = (e: Pt) => { const r = at(e); return desk && !!slab && box[2] - box[0] <= hi - lo && (r[0][0] < lo || r[1][0] > hi); };
-      const keepOn = true, keepClear = desk || clearAbove([0, 0]);   // (every label on its own floor; an empty desk's words never on the slab above)
+      const keepOn = true, keepClear = true;   // (every label on its own floor, and (0.49.2) none on a higher floor's slab)
       let best: Pt = [0, 0], worst = Infinity;
       for (const e of TRIES) {
         const q: Pt = [e[0] * step, e[1] * step], r = at(q);

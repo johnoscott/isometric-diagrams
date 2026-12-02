@@ -2,6 +2,22 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.49.2 — a manager in front of the slab above; a show frames the stack as posed
+
+Changes you'll notice:
+
+- **Nothing of a floor's manager is under the slab above.** With a floor open, its manager (in the middle of its back side,
+  0.49.0) stood inside the band the floor above overhangs, so on a deep enough floor (an agent is taller than the headroom)
+  only the top of its head showed, and its name sat on the roof's lettering (the blog's step 1: lead and mayor). The manager
+  now stands as far in from the back as it is tall; its team's rows move forward with it and the floor is deeper by that
+  (about 4.8 with agents), so every stack drawing is deeper: **floors with agents are deeper (D 11.4 → 16.2 in the fixture) so
+  a floating lead clears the floor above**. An empty desk stands in the same place. No name, port or desk's
+  words sits on a higher floor's slab either (0.49.1 kept only an empty desk's words off it).
+- **A show's whole-drawing view frames the stack as posed**: a step with no view showed the closed drawing's frame, so a stack
+  opened all (the staircase) ran out of it at the top and left; it now takes in every floor where the step's pose puts it.
+
+Sizes: within the 0.49.1 records (the element, `isometric-stack.js`, `isometric-block.js`).
+
 ## 0.49.1 — a stack's words on their own floor
 
 Changes you'll notice:

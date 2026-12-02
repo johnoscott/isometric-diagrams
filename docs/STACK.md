@@ -227,7 +227,7 @@ stories:
 ```
 
 - A **step** may name a `state`, set its own `opening`, `open` (`null`: closed) and `set` (statuses by object id: a status, or
-  a look's name for short: `needs-you`), a `view` (`null`: the whole drawing), what it `say`s (a title, or `{ title, text }`),
+  a look's name for short: `needs-you`), a `view` (`null`: the whole drawing, (0.49.2) as the step's opening poses it: opened all, the staircase is framed whole), what it `say`s (a title, or `{ title, text }`),
   how long it `hold`s (default `3s`), and `then`: changes that follow it, each a second (`after`) after the one before. What a
   step doesn't mention stays as it was. A show has a `timeline`, or `stories` by name, each with its own.
 - **The camera**: a view `fit`s `all`, a floor (a workspace's id) or a member's station, with a `margin` and a `zoom`; it is
@@ -312,6 +312,8 @@ How a stack shows who leads (the owner's pick, from the rank study):
 - **Places.** A floor's manager stands in the middle of the floor's back side (the back-right side as drawn), facing its team;
   the members sit in rows of up to four in front of it, an aisle clear between, every member squarely at its own screen, so
   they all face the same way. Seats are fixed by index, filling a row from the middle outward, so a member added moves no one.
+  (0.49.2) The manager stands as far in from the back as it is tall, so with its floor open nothing of it is under the slab
+  above (a floor is as deep as that takes; an empty desk is in the same place).
   A floor is as deep as its rows need. The stack's own manager stands the same way on the roof.
 - **Platforms.** Every platform is 0.7 high (up from 0.35), so a role word fits its edge. A floor manager's is in its floor's
   colour (its accent), the stack's own manager's 1.5 times as high and a deeper shade. `agents.leadRim: true` adds a thin rim
