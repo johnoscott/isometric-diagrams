@@ -1096,6 +1096,39 @@ test('a stack\'s words (0.48.0): none on a floor\'s lettering or another; an emp
   assert.deepEqual(small, { hits: [], onFloor: true }, 'a 420 px element');
 }));
 
+// (0.49.1) a group's building as a host draws it (members folded into "+N" in the floors' names, empty desks that report
+// to the group's manager, the group's own floor of resources), and with its workers drawn: opened all, at the default fit and small
+const GROUP_LABELS = JSON.parse(readFileSync(new URL('./fixtures/stack/group-labels.stack.json', import.meta.url), 'utf8'));
+const GROUP_FOLDED = { ...GROUP_LABELS, floors: GROUP_LABELS.floors.map((f: { id: string; label: string; members?: unknown[]; resources?: { id: string }[] }) => ({ ...f, label: f.id === 'engine' ? 'engine · +4' : f.id === 'town' ? 'town · +1' : f.label, ...(f.members ? { members: [] } : {}), ...(f.resources ? { resources: f.resources.filter(r => r.id !== 'edsrv') } : {}) })) };
+test('a stack\'s words (0.49.1): each over its own floor (never another), on no lettering, label or higher slab, an empty desk\'s within its floor; a group as a host draws it, small too', opts, page(`<isometric-diagram mode="light" opening="all" open></isometric-diagram>`, async d => {
+  // true shapes on screen: a shape's own box through its whole transform (getScreenCTM), and two convex shapes meet by separating axes
+  const check = `const quad = e => { const b = e.getBBox(), m = e.getScreenCTM(); return [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]].map(([x, y]) => { const q = new DOMPoint(x, y).matrixTransform(m); return [q.x, q.y]; }); };
+    const poly = e => { const m = e.getScreenCTM(); return e.getAttribute('points').trim().split(/\\s+/).map(t => { const [x, y] = t.split(',').map(Number), q = new DOMPoint(x, y).matrixTransform(m); return [q.x, q.y]; }); };
+    const rq = r => [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
+    const meet = (A, B) => { for (const P of [A, B]) for (let i = 0; i < P.length; i++) { const q = P[(i + 1) % P.length], nx = q[1] - P[i][1], ny = P[i][0] - q[0], l = Math.hypot(nx, ny) || 1; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const p of A) { const v = (p[0] * nx + p[1] * ny) / l; a0 = Math.min(a0, v); a1 = Math.max(a1, v); } for (const p of B) { const v = (p[0] * nx + p[1] * ny) / l; b0 = Math.min(b0, v); b1 = Math.max(b1, v); } if (a1 <= b0 + 1 || b1 <= a0 + 1) return false; } return true; };
+    const fl = e => { for (let x = e; x && x !== svg(); x = x.parentElement) { const c = [...x.classList].find(c => /^st-f\\d+$/.test(c)); if (c) return Number(c.slice(4)); } };
+    const slabs = new Map(); for (const t of svg().querySelectorAll('[data-part="block"] .blk > polygon.top')) { const k = fl(t), q = poly(t), ar = Math.abs(q.reduce((a, p, i) => { const n = q[(i + 1) % q.length]; return a + p[0] * n[1] - n[0] * p[1]; }, 0)); if (k !== undefined && (!slabs.has(k) || slabs.get(k).ar < ar)) slabs.set(k, { ar, top: q, faces: [...t.parentElement.querySelectorAll('polygon')].map(poly) }); }
+    const inside = (P, [x, y]) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < ((P[j][0] - P[i][0]) * (y - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+    const seen = [...svg().querySelectorAll('.g-labels [data-part="label"] > g')].filter(g => { const l = g.closest('[class*="st-lab"]'); return (!l || +getComputedStyle(l).opacity > 0.5) && g.getBoundingClientRect().width > 0; });
+    const letters = [...svg().querySelectorAll('[data-lettering] text')].filter(t => (t.textContent || '').trim()).map(quad), hits = [];
+    seen.forEach((g, i) => { const a = g.getBoundingClientRect(), id = g.getAttribute('data-id'), k = fl(g), foot = [(a.left + a.right) / 2, a.bottom];
+      if (letters.some(l => meet(rq(a), l))) hits.push(id + ' on lettering');
+      seen.slice(i + 1).forEach(h => { if (meet(rq(a), rq(h.getBoundingClientRect()))) hits.push(id + '/' + h.getAttribute('data-id')); });
+      const higher = [...slabs].filter(([j]) => j > k);
+      if ([...slabs].some(([j, s]) => j !== k && s.faces.some(f => inside(f, foot)))) hits.push(id + ' off its floor, on another');
+      if (id.endsWith('-desk') && higher.some(([, s]) => s.faces.some(f => meet(rq(a), f)))) hits.push(id + ' on a higher slab'); });
+    return { hits, labels: seen.length };`;
+  for (const [what, model] of [['folded', GROUP_FOLDED], ['workers', GROUP_LABELS]] as const) {
+    await d.ev(`${S42} el.style.width = ''; el.style.height = ''; el.stack = ${JSON.stringify(model)};`);
+    await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .g-labels text')`, 'drawn');
+    for (const [w, h] of [[0, 0], [480, 330], [360, 250]]) {
+      const got = await d.ev<{ hits: string[]; labels: number }>(`${S42} ${w ? `el.style.width = '${w}px'; el.style.height = '${h}px';` : ''} await tick(${w ? 400 : 1600}); ${check}`);
+      assert.deepEqual(got.hits, [], `${what}, ${w ? w + ' px' : 'the default fit'}`);
+      assert.ok(got.labels >= (what === 'folded' ? 6 : 12), `${what}: every label shows (${got.labels})`);
+    }
+  }
+}));
+
 test('a building in a show, stepped (0.48.0): next moves to it staged (floors first, the members after); back moves back the same way; a scrub cuts', opts, page(`<isometric-diagram mode="light" controls></isometric-diagram>`, async d => {
   const show = { show: 1, timeline: [{ say: 'the town', opening: 'all', open: true, hold: '2s' }, { say: 'a floor of its own', building: 'split', hold: '4s' }] };
   await d.ev(`${S42} el.objects = ${JSON.stringify(SPLIT.base.objects)}; el.stack = ${JSON.stringify(SPLIT.base.model)};

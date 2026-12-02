@@ -1,0 +1,137 @@
+{
+ "version": 1,
+ "id": "studio",
+ "marking": "studio",
+ "states": {
+  "running": {
+   "tone": "working",
+   "glyph": "play"
+  },
+  "idle": {
+   "tone": "good"
+  },
+  "asleep": {
+   "tone": "off"
+  }
+ },
+ "agents": {},
+ "words": {
+  "emptyDesk": "manager's desk \u00b7 empty",
+  "emptyDeskSub": "reports to conductor"
+ },
+ "floors": [
+  {
+   "id": "group",
+   "label": "the group",
+   "kind": "base",
+   "resources": [
+    {
+     "id": "checkin",
+     "kind": "schedule",
+     "label": "check-in",
+     "sub": "every 15m"
+    }
+   ]
+  },
+  {
+   "id": "engine",
+   "label": "engine",
+   "manager": {
+    "id": "engine-lead",
+    "name": "engine-lead",
+    "role": "manager",
+    "state": "running",
+    "agent": {
+     "colour": "#e8a87c"
+    }
+   },
+   "members": [
+    {
+     "id": "w0",
+     "name": "ana",
+     "role": "member",
+     "state": "running",
+     "agent": {
+      "colour": "#7aa2f7"
+     }
+    },
+    {
+     "id": "w1",
+     "name": "ben",
+     "role": "member",
+     "state": "running",
+     "agent": {
+      "colour": "#9ece6a"
+     }
+    },
+    {
+     "id": "w2",
+     "name": "cy",
+     "role": "member",
+     "state": "running",
+     "agent": {
+      "colour": "#e0af68"
+     }
+    },
+    {
+     "id": "w3",
+     "name": "dee",
+     "role": "member",
+     "state": "running",
+     "agent": {
+      "colour": "#bb9af7"
+     }
+    }
+   ],
+   "resources": [
+    {
+     "id": "status",
+     "kind": "service",
+     "label": "status",
+     "sub": ":47950"
+    },
+    {
+     "id": "edsrv",
+     "kind": "service",
+     "label": "editor server",
+     "sub": ":4100"
+    }
+   ]
+  },
+  {
+   "id": "town",
+   "label": "town",
+   "manager": null,
+   "members": [
+    {
+     "id": "t0",
+     "name": "eve",
+     "role": "member",
+     "state": "idle",
+     "agent": {
+      "colour": "#7dcfff"
+     }
+    }
+   ]
+  },
+  {
+   "id": "switch",
+   "label": "switch \u00b7 +1",
+   "manager": null,
+   "members": []
+  }
+ ],
+ "roof": {
+  "members": [
+   {
+    "id": "conductor",
+    "name": "conductor",
+    "role": "manager",
+    "state": "running",
+    "agent": {
+     "colour": "#e8a87c"
+    }
+   }
+  ]
+ }
+}

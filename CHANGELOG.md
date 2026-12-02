@@ -2,6 +2,25 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.49.1 — a stack's words on their own floor
+
+Changes you'll notice:
+
+- **A stack's words stay on their own floor** (a group's building, as a host draws it, opened all): a name, a resource's label
+  or an empty desk's words that meets a floor's lettering or another label now takes the nearest clear place, up, down or
+  along its floor, and never one over another floor. Before, it moved straight up until clear, so at some fits an agent's name
+  or a port ended on the floor above's front edge. An empty desk's words never sit on a higher floor's slab, and stay within
+  their floor's ends where they fit; where nothing fits at a readable size their second line ("reports to …") is set aside
+  (still in the text alternative). The same in Safari and Chrome: the words are placed in the drawing's own units, from the
+  floors' poses and each shape's own box, and a floor's lettering counts as its slanted shape, not a box around it.
+
+Sizes:
+
+- `isometric-stack.js`: 80,348 / 29,795, re-recorded (approved): +3,145 / +1,456 gzipped on 0.49.0's, for the placing above.
+  The 0.50.0 trim now includes fitLabels (shared polygon helpers, a shorter table of places), with the block move and the
+  platform recolouring.
+- The element and `isometric-block.js` as recorded.
+
 ## 0.49.0 — two workspaces become a group; role and rank; agents for a host's own UI
 
 - A show's building may be a block (`{ block }`): separate buildings become one stack (their floors stack, the roof and its

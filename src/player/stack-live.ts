@@ -173,6 +173,8 @@ export function turnAgent(root: Element, shown: StackShown, id: string, toward: 
 //      another moved up clear of it, the front ones first. Again whenever the drawing's size or view changes (a resize, the
 //      reader's zoom, a show's camera) ----
 export const LABEL_MIN = { name: 11, sub: 10 };
+/** (0.49.1) where a label may go, in steps, nearest first: up and down, and along its floor's long side (down to the right, or back) */
+const TRIES: [number, number][] = (() => { const t: [number, number][] = []; for (let a = -12; a <= 12; a++) for (let b = -8; b <= 8; b++) t.push([b * 1.732, b + a * 1]); return t.sort((p, q) => Math.hypot(...p) - Math.hypot(...q) || p[1] - q[1]); })();
 /** each label sized for the scale the drawing is shown at now (and, grown, kept off the others) */
 export function fitLabels(root: Element): void {
   const ctm = (root as SVGGraphicsElement).getScreenCTM?.(); if (!ctm) return;
@@ -194,27 +196,99 @@ export function fitLabels(root: Element): void {
   // (0.49.0) the role words on the platforms' edges: shown only where they reach their readable size on screen (data-min, px)
   const roles = Array.from(root.querySelectorAll<SVGGElement>('.st-role'));
   for (const g of roles) { const t = g.querySelector('text'), fs = parseFloat(t?.getAttribute('font-size') ?? '') || 0, ok = fs * k >= (parseFloat(g.getAttribute('data-min') ?? '') || 10) - 0.01; if (g.style.display !== (ok ? '' : 'none')) g.style.display = ok ? '' : 'none'; }
-  // (0.48.0) the floors' lettering is placed first: nothing moves it, and a label that meets it gives way; (0.49.0) so are the role
-  // words that show
-  const placed: DOMRect[] = Array.from(root.querySelectorAll('[data-lettering] text, .st-role text')).map(t => t.getBoundingClientRect()).filter(r => r.width > 0);
-  // the front ones (lower on screen) first, the agents' names and an empty desk's words before the others (a resource's label
-  // gives way, a name stays over its agent); any that meets one placed is moved up, clear of it
-  const first = (it: (typeof items)[number]) => { const id = it.g.getAttribute('data-id'); return id && (id.endsWith('-desk') || root.querySelector(`[data-agent="${CSS.escape(id)}"]`)) ? 0 : 1; };
-  // (0.48.0) an empty desk's words kept on their floor: moved in along it, clear of its plate's edges
-  const along = (it: (typeof items)[number]) => {
-    const id = it.g.getAttribute('data-id'); if (!id?.endsWith('-desk')) return 0;
-    const plate = root.querySelector(`[data-item="${CSS.escape(id.slice(0, -5))}"][data-part="block"]`)?.getBoundingClientRect(), r = it.g.getBoundingClientRect(); if (!plate) return 0;
-    const pad = 6, over = r.right - (plate.right - pad), under = plate.left + pad - r.left;
-    return (over > 0 ? -over : under > 0 ? under : 0) / k;
+  // (0.49.1) placed in the drawing's own units, from the floors' poses (their inline transforms: where they go, mid-move too) and
+  // each shape's own box (getBBox), never from the browser's boxes on screen (WebKit's ignore an SVG group's CSS transform). The
+  // floors' lettering (its slanted shape, not a box around it) and the role words that show are placed first: nothing moves them.
+  // Then each label, the front ones first (the agents' names and an empty desk's words before the others): where it is, or the
+  // nearest place up or down its floor clear of all placed; never off its floor (its foot stays on its floor's top, not under a
+  // higher one) and never up over a higher floor's slab, unless it was there already
+  const pose = new Map<number, [number, number]>();
+  const poseOf = (k: number): [number, number] => {
+    if (!pose.has(k)) { const e = root.querySelector<SVGElement>(`.st-f${k}`), t = e ? e.style.transform || getComputedStyle(e).transform : ''; let o: [number, number] = [0, 0]; if (t && t !== 'none') { try { const m = new DOMMatrix(t); o = [m.e, m.f]; } catch { /* (no pose) */ } } pose.set(k, o); }
+    return pose.get(k)!;
   };
-  const shown = items.filter(it => it.seen).map(it => { put(it, 0); const dx = along(it); if (dx) put(it, 0, dx); return { it, dx, r: it.g.getBoundingClientRect(), a: first(it) }; }).sort((p, q) => p.a - q.a || q.r.bottom - p.r.bottom);
-  for (const { it, dx } of shown) {
-    let dy = 0, r = it.g.getBoundingClientRect();
-    for (let n = 0; n < 12; n++) {   // ((0.49.0) twelve: deeper floors, more to clear at a small fit)
-      const hit = placed.find(p => r.left < p.right - 1 && r.right > p.left + 1 && r.top < p.bottom - 1 && r.bottom > p.top + 1); if (!hit) break;
-      dy -= (r.bottom - hit.top + 2) / k; put(it, dy, dx); r = it.g.getBoundingClientRect();
+  const floorOf = (e: Element | null): number | undefined => { for (let n = e; n && n !== root; n = n.parentElement) { const c = Array.from(n.classList).find(x => /^st-f\d+$/.test(x)); if (c) return Number(c.slice(4)); } return undefined; };
+  type Pt = [number, number];
+  /** a shape's own box, through its own transforms up to its floor, then its floor's pose: four corners in the drawing */
+  const shapeOf = (e: SVGGraphicsElement): Pt[] => {
+    const b = e.getBBox(); let m = new DOMMatrix(), k: number | undefined;
+    for (let n: Element | null = e; n && n !== root; n = n.parentElement) {
+      const c = Array.from(n.classList).find(x => /^st-f\d+$/.test(x)); if (c) { k = Number(c.slice(4)); break; }
+      const tl = (n as SVGGraphicsElement).transform?.baseVal; if (tl) for (let i = tl.numberOfItems - 1; i >= 0; i--) { const q = tl.getItem(i).matrix; m = new DOMMatrix([q.a, q.b, q.c, q.d, q.e, q.f]).multiply(m); }
     }
-    placed.push(r);
+    const o = k === undefined ? [0, 0] : poseOf(k);
+    return ([[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]] as Pt[]).map(([x, y]) => { const q = m.transformPoint(new DOMPoint(x, y)); return [q.x + o[0], q.y + o[1]] as Pt; });
+  };
+  const ptsOf = (poly: Element, o: Pt): Pt[] => (poly.getAttribute('points') ?? '').trim().split(/\s+/).map(q => { const [x, y] = q.split(',').map(Number); return [x + o[0], y + o[1]] as Pt; });
+  const area = (P: Pt[]) => Math.abs(P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  // each floor's slab: its top, and its faces (the largest top on the floor is the floor's own: a desk or a plinth has one too)
+  const slabs = new Map<number, { top: Pt[]; faces: Pt[][] }>();
+  for (const top of Array.from(root.querySelectorAll('[data-part="block"] .blk > polygon.top'))) {
+    const g = top.parentElement!, k = floorOf(g); if (k === undefined) continue;
+    const o = poseOf(k);
+    const t = ptsOf(top, o), was = slabs.get(k); if (was && area(was.top) >= area(t)) continue;
+    slabs.set(k, { top: t, faces: Array.from(g.querySelectorAll('polygon')).map(e => ptsOf(e, o)) });
+  }
+  const inside = (P: Pt[], [x, y]: Pt) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < ((P[j][0] - P[i][0]) * (y - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+  /** two convex shapes meet (separating axes), by more than a hair */
+  const meet = (A: Pt[], B: Pt[]) => {
+    for (const P of [A, B]) for (let i = 0; i < P.length; i++) {
+      const q = P[(i + 1) % P.length], nx = q[1] - P[i][1], ny = P[i][0] - q[0], l = Math.hypot(nx, ny) || 1;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const p of A) { const d = (p[0] * nx + p[1] * ny) / l; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+      for (const p of B) { const d = (p[0] * nx + p[1] * ny) / l; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+      if (a1 <= b0 + 1 / k || b1 <= a0 + 1 / k) return false;
+    }
+    return true;
+  };
+  const placed: Pt[][] = Array.from(root.querySelectorAll<SVGGraphicsElement>('[data-lettering] text, .st-role text')).filter(t => (t.textContent ?? '').trim() && (t.closest('.st-role') as SVGElement | null)?.style.display !== 'none').map(shapeOf);
+  const higher = (kf: number) => Array.from(slabs.entries()).filter(([j]) => j > kf).flatMap(([, s]) => s.faces);
+  const first = (it: (typeof items)[number]) => { const id = it.g.getAttribute('data-id'); return id && (id.endsWith('-desk') || root.querySelector(`[data-agent="${CSS.escape(id)}"]`)) ? 0 : 1; };
+  // a label's box in the drawing, grown from its foot (it.x, it.yb), then its floor's pose: [left, top, right, bottom] (its texts
+  // that show: an empty desk's second line may be set aside, below)
+  const boxOf = (it: (typeof items)[number], o: Pt) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const t of Array.from(it.g.querySelectorAll<SVGGraphicsElement>(':scope > text'))) { if (t.style.display === 'none') continue; const b = t.getBBox(); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height); }
+    return [it.x + (x0 - it.x) * it.f + o[0], it.yb + (y0 - it.yb) * it.f + o[1], it.x + (x1 - it.x) * it.f + o[0], it.yb + (y1 - it.yb) * it.f + o[1]];
+  };
+  const shown = items.filter(it => it.seen).map(it => {
+    put(it, 0);
+    for (const t of Array.from(it.g.querySelectorAll<SVGTextElement>(':scope > text.sub'))) if (t.style.display) t.style.display = '';
+    const kf = floorOf(it.g) ?? 0, o = poseOf(kf);
+    return { it, kf, o, box: boxOf(it, o), a: first(it) };
+  }).sort((p, q) => p.a - q.a || q.box[3] - p.box[3]);
+  for (const { it, kf, o: pose0 } of shown) {
+    const slab = slabs.get(kf), above = higher(kf), others = Array.from(slabs.entries()).filter(([j]) => j !== kf).flatMap(([, x]) => x.faces), desk = !!it.g.getAttribute('data-id')?.endsWith('-desk');
+    const subs = desk ? Array.from(it.g.querySelectorAll<SVGTextElement>(':scope > text.sub')) : [];
+    /** the nearest place for it as it is now: [how bad, where, dx, its box] */
+    const tryAll = (): [number, Pt, number, Pt[]] => {
+      const box = boxOf(it, pose0), h = box[3] - box[1];
+      // (0.48.0) an empty desk's words kept on their floor: moved in along it, clear of its top's ends
+      let dx = 0;
+      if (desk && slab) { const xs = slab.top.map(p => p[0]), pad = 6 / k, over = box[2] - (Math.max(...xs) - pad), under = Math.min(...xs) + pad - box[0]; dx = over > 0 ? -over : under > 0 ? under : 0; }
+      // the places tried, nearest first: up or down, and along the floor (its long side, down to the right, or back), in steps
+      const step = Math.max(4 / k, h / 3);
+      const at = ([ex, ey]: Pt): Pt[] => [[box[0] + dx + ex, box[1] + ey], [box[2] + dx + ex, box[1] + ey], [box[2] + dx + ex, box[3] + ey], [box[0] + dx + ex, box[3] + ey]];
+      const onFloor = ([ex, ey]: Pt) => { const f: Pt = [(box[0] + box[2]) / 2 + dx + ex, box[3] + ey]; return !others.some(P => inside(P, f)); };   // (over its own floor, or nothing: never over another floor)
+      const xs = slab ? slab.top.map(p => p[0]) : [], lo = Math.min(...xs) + 1 / k, hi = Math.max(...xs) - 1 / k;
+      const clearAbove = (e: Pt) => { const r = at(e); return !above.some(P => meet(r, P)); };
+      // (a desk's words also within its floor's ends, where they are no wider than it)
+      const pastEnds = (e: Pt) => { const r = at(e); return desk && !!slab && box[2] - box[0] <= hi - lo && (r[0][0] < lo || r[1][0] > hi); };
+      const keepOn = true, keepClear = desk || clearAbove([0, 0]);   // (every label on its own floor; an empty desk's words never on the slab above)
+      let best: Pt = [0, 0], worst = Infinity;
+      for (const e of TRIES) {
+        const q: Pt = [e[0] * step, e[1] * step], r = at(q);
+        const bad = placed.filter(P => meet(r, P)).length * 2 + (keepOn && !onFloor(q) ? 3 : 0) + (keepClear && !clearAbove(q) ? 2 : 0) + (pastEnds(q) ? 1 : 0);
+        if (bad < worst) { worst = bad; best = q; } if (!bad) break;
+      }
+      return [worst, best, dx, at(best)];
+    };
+    let [bad, best, dx, shape] = tryAll();
+    // (0.49.1) an empty desk's words that fit nowhere on their floor at a readable size: its second line set aside (the desk's
+    // words stay in the page's text), and tried again
+    if (bad && subs.length) { for (const t of subs) t.style.display = 'none'; const again = tryAll(); if (again[0] < bad) [bad, best, dx, shape] = again; else for (const t of subs) t.style.display = ''; }
+    put(it, best[1], dx + best[0]);
+    placed.push(shape);
   }
   for (const it of items) if (!it.seen) put(it, 0);
 }
