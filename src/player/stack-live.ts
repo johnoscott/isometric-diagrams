@@ -8,6 +8,7 @@ import { applyPose, followAgents, keyed } from '../iso-systems/stack/mount.ts';
 import { agentGroup, membersOf } from '../iso-systems/stack/paint.ts';
 import { eyesOf, type StackModel } from '../iso-systems/stack/model.ts';
 import { AGENT_YAW, agentFacing } from '../iso-systems/stack/agent.ts';
+import { linkPaths } from '../iso-systems/stack/links.ts';
 import type { StackGeometry } from '../iso-systems/stack/layout.ts';
 import type { Pose, StackMode } from '../iso-systems/stack/pose.ts';
 
@@ -33,8 +34,27 @@ export function stackPicture(model: StackModel, theme: string, mode: 'light' | '
 export function paintShown(root: Element, shown: StackShown): void {
   for (const e of Array.from(root.querySelectorAll<SVGElement>('[data-iso-style]'))) e.style.cssText = e.getAttribute('data-iso-style')!;
   applyPose(root, shown.geo, shown.opening, shown.pose, undefined);
-  followAgents(root, shown.geo);
+  follow(root, shown);
   floorButtons(root, shown);
+}
+/** the agents in painting order and the links on their floors, each frame while the floors move */
+const follow = (root: Element, shown: StackShown) => followAgents(root, shown.geo, shown.model.links?.length ? () => placeLinks(root, shown) : undefined);
+/** (0.46.0) the links where their floors are now (each floor's slide as it is: mid-move too), shown or not, marching or not.
+ *  Which floors are open is the pose they go to: a link to a floor that opens shows as it starts out */
+export function placeLinks(root: Element, shown: StackShown): void {
+  const m = shown.model; if (!m.links?.length) return;
+  const blocks = root.querySelector('.g-blocks');
+  const shift = (k: number): [number, number] => {
+    const e = blocks?.querySelector<SVGElement>(`:scope > .st-f${k}:not(.st-agent)`); if (!e) return [0, 0];
+    const t = getComputedStyle(e).transform; if (!t || t === 'none') return [0, 0];
+    const mm = new DOMMatrix(t); return [mm.e, mm.f];
+  };
+  const ROOF = shown.geo.floors.length - 1, shifts = new Map<number, [number, number]>();
+  for (const { id, link, d } of linkPaths(m, shown.geo, k => shifts.get(k) ?? shifts.set(k, shift(k)).get(k)!, k => k === ROOF || (shown.pose[k]?.open ?? 0) >= 0.5)) {
+    const g = root.querySelector(`.st-link[data-link="${CSS.escape(id)}"]`); if (!g) continue;
+    if (d) { g.removeAttribute('display'); for (const p of Array.from(g.children)) p.setAttribute('d', d); } else g.setAttribute('display', 'none');
+    g.classList.toggle('st-ants', !!link.ants);
+  }
 }
 /** (0.44.0) the floors as buttons, bottom up, named by their lettering (the roof is none) */
 export function floorButtons(root: Element, shown: StackShown): void {
@@ -45,16 +65,16 @@ export function floorButtons(root: Element, shown: StackShown): void {
     plate.setAttribute('aria-pressed', String(out));
   });
 }
-/** a model's shape: everything but its statuses (states, screens, chat lights, problems) */
+/** a model's shape: everything but its statuses (states, screens, chat lights, problems; (0.46.0) which links march) */
 export function shapeKey(m: StackModel): string {
-  return JSON.stringify(m, (k, v) => (k === 'state' || k === 'screen' || k === 'link' || k === 'problems' ? undefined : v));
+  return JSON.stringify(m, (k, v) => (k === 'state' || k === 'screen' || k === 'link' || k === 'problems' || k === 'ants' ? undefined : v));
 }
 /** the floors moved to a new `open`, animated (at once under reduced motion), the agents kept in order as they move */
 export function repose(root: Element, shown: StackShown, open: string | true | undefined, move = 900, animate = true): void {
   const from = shown.pose, to = poseFor(shown.model, shown.geo, shown.opening, open);
   shown.open = open; shown.pose = to;
   applyPose(root, shown.geo, shown.opening, to, reduced() || !animate ? undefined : from, move);
-  followAgents(root, shown.geo);
+  follow(root, shown);
   floorButtons(root, shown);
   refitAfterMove(root, shown, animate ? move : 0);
 }
@@ -94,6 +114,7 @@ export function patchStatuses(root: Element, shown: StackShown, next: StackModel
   }
   shown.model = next; shown.text = text;
   fitLabels(root);   // (0.45.0: a label swapped in is fitted too)
+  placeLinks(root, shown);   // (0.46.0: which march)
 }
 
 /** (0.43.0) A new opening, in place: the drawing's contents swapped for the new opening's (its slot shells and frame), and the
@@ -108,7 +129,7 @@ export function reopen(root: Element, shown: StackShown, model: StackModel, open
   Object.assign(shown, next.shown);
   for (const g of Array.from(root.querySelectorAll('.g-blocks > .st-agent[data-agent]'))) { const p = root.querySelector(`.g-blocks > [data-item="${CSS.escape(g.getAttribute('data-agent')!)}-plinth"]`); if (p) p.after(g); }
   applyPose(root, shown.geo, opening, shown.pose, animate && !reduced() ? from : undefined, move);
-  followAgents(root, shown.geo);
+  follow(root, shown);
   floorButtons(root, shown);
   refitAfterMove(root, shown, animate ? move : 0);
 }

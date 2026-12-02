@@ -61,9 +61,9 @@ let S: StackPart | undefined, loading: Promise<StackPart> | undefined, stackShee
 /** the host's agent marks (registerAgentMarks), kept here: given to the stack's part when it loads, and as they come after */
 const agentMarks: Record<string, { light: string; dark?: string }> = {};
 const loadStack = (): Promise<StackPart> => (loading ??= import('./isometric-stack.ts').then(m => {
-  m.provide({ compile, iso });
-  m.registerAgentMarks(agentMarks);   // (the package's isometric-stack.js draws with this script's engine)
-  stackSheet = new CSSStyleSheet(); stackSheet.replaceSync(m.AGENT_MOTION_CSS); S = m; return m;
+  m.provide({ compile, iso });   // (the package's isometric-stack.js draws with this script's engine)
+  m.registerAgentMarks(agentMarks);
+  stackSheet = new CSSStyleSheet(); stackSheet.replaceSync(m.STACK_CSS); S = m; return m;
 }, e => { loading = undefined; throw e; }));
 /** the element's sheets: the player's, and while it shows a stack, the stack's */
 const sheets = (stack: boolean): CSSStyleSheet[] => (stack && stackSheet ? [sheet!, stackSheet] : [sheet!]);
@@ -360,8 +360,10 @@ export class IsometricDiagram extends Base {
     });
   }
   /** (0.44.0) what a press or a key is on: an agent (or its plinth: a member), or a floor */
-  private what(t: Element): { member: string } | { floor: number } | undefined {
+  private what(t: Element): { member: string } | { floor: number } | { link: string } | undefined {
     const s = this.#shown; if (!s) return undefined;
+    // (0.46.0) a link (its wide line)
+    const ln = t.closest('.st-link[data-link]')?.getAttribute('data-link'); if (ln) return { link: ln };
     const geo = s.geo, ROOF = geo.floors.length - 1;
     const ag = t.closest('[data-agent]')?.getAttribute('data-agent') ?? t.closest('[data-ring],[data-glyph],[data-item]')?.getAttribute('data-item')?.replace(/-(plinth|badge)$/, '');
     if (ag && Object.hasOwn(geo.avatars, ag)) return { member: ag };
@@ -369,9 +371,10 @@ export class IsometricDiagram extends Base {
     return Number.isInteger(k) && k < ROOF ? { floor: k } : undefined;
   }
   /** (0.44.0) what it does: a member, selected; a floor, selected and opened or closed */
-  #act(w: { member: string } | { floor: number } | undefined) {
+  #act(w: { member: string } | { floor: number } | { link: string } | undefined) {
     const s = this.#shown; if (!s || !w) return;
     const tell = (modelId: string, kind: string) => { const ob = this.#objects?.find(o => o.modelId === modelId); this.dispatchEvent(new CustomEvent('select', { detail: { id: ob?.id ?? modelId, modelId, kind: ob?.kind ?? kind } })); };
+    if ('link' in w) { tell(w.link, 'link'); return; }
     if ('member' in w) { const x = S!.membersOf(s.model).get(w.member); tell(w.member, x?.role === 'manager' ? 'manager' : 'worker'); return; }
     const id = s.geo.floors[w.floor];
     tell(id, 'workspace');

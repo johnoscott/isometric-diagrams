@@ -992,3 +992,47 @@ test('a stack\'s words at a large fit (0.45.0): names at least 11 px and the wor
   if (13 * large.scale >= 11) assert.equal(large.grown, 0, 'large enough: the words as drawn');
   assert.ok(large.names >= 10.9);
 }));
+
+// ---------- 0.46.0: links: relationships drawn by the engine, moving with their floors (never a frame behind); ants; a click ----------
+const LINKED = await (async () => {
+  const { stackFromSpaces, stackDocument } = await import('../src/iso-systems/stack/index.ts'), { iso } = await import('../src/iso-core/kernel.ts');
+  const f = JSON.parse(read('test/fixtures/stack/studio.facts.json'));
+  const group = { ...f.group, schedules: [{ key: 'nightly', every: 'daily 02:00', prompts: 'studio/gm' }], relations: { directs: { 'engine/lead': ['town/mayor'] } } };
+  const s = stackFromSpaces(group, f.spaces, { words: { emptyDesk: 'desk · empty' }, agents: {}, links: true });
+  return { ...s, lead: iso(...stackDocument(s.model).geo.anchors['engine--lead']) };
+})();
+
+test('links in the element (0.46.0): drawn with the floors and moving with them each frame; el.set ants; a show\'s step; a click selects one', opts, page(`<isometric-diagram mode="light" opening="one" controls></isometric-diagram>`, async d => {
+  await d.ev(`${S42} window.__sel = []; el.addEventListener('select', e => __sel.push(e.detail)); el.objects = ${JSON.stringify(LINKED.objects)}; el.stack = ${JSON.stringify(LINKED.model)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .st-links')`, 'drawn, with its links');
+  const L = (id: string) => `svg().querySelector('.st-link[data-link="${id}"]')`;
+  // closed: a seat to a floor's lettering shows; a manager to its worker (both on a closed floor) doesn't
+  const closed = await d.ev<boolean[]>(`${S42} return [${L('studio--gm>engine--lead')}.getAttribute('display'), ${L('engine--lead>engine--kit')}.getAttribute('display')].map(x => x === 'none');`);
+  assert.deepEqual(closed, [false, true]);
+  // the engine opened: each frame of its move, the link's end is where the lead is on the moving floor, in that frame
+  const frames = await d.ev<{ n: number; worst: number; calm: boolean; shown: boolean }>(`${S42} el.setAttribute('open', 'engine'); await Promise.resolve(); await Promise.resolve();
+    const floor = () => svg().querySelector('.g-blocks > .st-f0:not(.st-agent)'), line = () => ${L('engine--lead>engine--kit')}.querySelector('.st-link-line');
+    const out = { n: 0, worst: 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, shown: false };
+    await new Promise(done => { const t0 = performance.now(); const f = () => {
+      const m = new DOMMatrix(getComputedStyle(floor()).transform), dd = line().getAttribute('d'), p = dd && dd.match(/-?[\\d.]+/g).map(Number);
+      if (p && Math.abs(m.e) > 1 && m.e > -193) { out.n++; out.worst = Math.max(out.worst, Math.hypot(p[0] - (${LINKED.lead[0]} + m.e), p[1] - (${LINKED.lead[1]} + m.f))); }
+      if (performance.now() - t0 < 1400) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
+    out.shown = ${L('engine--lead>engine--kit')}.getAttribute('display') !== 'none'; return out;`);
+  assert.equal(frames.shown, true, 'its floor open: shown');
+  if (!frames.calm) { assert.ok(frames.n >= 5, `${frames.n} frames mid-move`); assert.ok(frames.worst < 0.2, `the end ${frames.worst.toFixed(2)} px from the lead in some frame`); }
+  // ants: set, and unset, by the link's id
+  const ants = await d.ev<boolean[]>(`${S42} el.set({ 'studio/gm>engine/lead': { ants: true } }); await tick(80); const a = ${L('studio--gm>engine--lead')}.classList.contains('st-ants');
+    el.set({ 'studio/gm>engine/lead': { ants: false } }); await tick(80); return [a, ${L('studio--gm>engine--lead')}.classList.contains('st-ants')];`);
+  assert.deepEqual(ants, [true, false]);
+  const bad = await d.ev<string>(`${S42} try { el.set({ 'studio/gm>engine/lead': 'idle' }); return ''; } catch (e) { return e.message; }`);
+  assert.match(bad, /a link takes \{ ants/);
+  // a click on a link selects it, by its object's id
+  const p = await d.ev<{ x: number; y: number }>(`${S42} const path = ${L('engine--lead>engine--kit')}.querySelector('.st-link-hit'), q = path.getPointAtLength(path.getTotalLength() / 2), c = q.matrixTransform(path.getScreenCTM()); return { x: Math.round(c.x), y: Math.round(c.y) };`);
+  for (const type of ['mousePressed', 'mouseReleased']) await d.cdp('Input.dispatchMouseEvent', { type, ...p, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  await d.ev('await tick(80);');
+  assert.deepEqual(await d.ev(`return __sel.map(s => [s.id, s.kind]);`), [['engine/lead>engine/kit', 'link']]);
+  // a show's step: its set names a link: it marches at that step
+  const show = await d.ev<boolean[]>(`${S42} el.show = { show: 1, timeline: [{ say: { title: 'one' }, hold: '2s' }, { say: { title: 'two' }, set: { 'studio/nightly>studio/gm': { ants: true } }, hold: '2s' }] }; await tick(150);
+    const before = ${L('studio--nightly>studio--gm')}.classList.contains('st-ants'); el.seek(2); await tick(150); return [before, ${L('studio--nightly>studio--gm')}.classList.contains('st-ants')];`);
+  assert.deepEqual(show, [false, true]);
+}));

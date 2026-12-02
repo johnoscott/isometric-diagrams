@@ -105,11 +105,13 @@ export function sortStackAgents(root: Element, geo: StackGeometry): void {
     for (const { g } of list) { if (prev.nextElementSibling !== g) prev.after(g); prev = g; }
   }
 }
-/** (0.42.0) keep a drawing's agents in painting order while its floors move (each frame, until no floor animates) */
-export function followAgents(root: Element, geo: StackGeometry): void {
-  if (!geo.agents || typeof requestAnimationFrame !== 'function') return;
+/** (0.42.0) keep a drawing's agents in painting order while its floors move (each frame, until no floor animates); (0.46.0) and
+ *  anything else that follows them */
+export function followAgents(root: Element, geo: StackGeometry, each?: () => void): void {
+  // (0.46.0) each: something else that follows the floors each frame (the links)
+  if ((!geo.agents && !each) || typeof requestAnimationFrame !== 'function') return;
   const moving = () => Array.from(root.querySelectorAll<SVGElement>('.g-blocks > [class*="st-f"]:not(.st-agent)')).some(e => e.getAnimations().length > 0);
-  const tick = () => { if (!root.isConnected) return; sortStackAgents(root, geo); if (moving()) requestAnimationFrame(tick); };
+  const tick = () => { if (!root.isConnected) return; if (geo.agents) sortStackAgents(root, geo); each?.(); if (moving()) requestAnimationFrame(tick); };
   tick(); requestAnimationFrame(tick);
 }
 

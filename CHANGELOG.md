@@ -2,6 +2,12 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.46.0 — links: relationships drawn by the engine
+
+- stack/1 `links` (and `linkKinds`): lines between things on the stack that move with their floors; `ants` marches one
+  (`el.set`, a show step). `stackFromSpaces(…, { links: true })` derives a group's. A click on a link raises `select`.
+- The animated export leaves links out (its floors move, the links can't follow); a still (`renderStackSvg`) draws them.
+
 ## 0.45.0 — the stack's part loads when it is needed
 
 - `isometric-diagram.js` is about 9% smaller: the stack's part (`el.stack`, `el.set`, `el.show`) is a second file beside it,

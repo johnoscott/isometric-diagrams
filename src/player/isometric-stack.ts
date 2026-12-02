@@ -7,6 +7,7 @@ import { stackPicture, paintShown, shapeKey, repose, reopen, patchStatuses, turn
 import { ShowPaint, showTimeline } from './stack-show.ts';
 import { showPlan, msOf } from '../iso-systems/stack/show.ts';
 import { AGENT_MOTION_CSS, registerAgentMarks } from '../iso-systems/stack/agent.ts';
+import { LINK_CSS } from '../iso-systems/stack/links.ts';
 import { applyStatuses, lookOf, modelIdOf, type ItemStatus, type StackObject } from '../iso-systems/stack/objects.ts';
 import { membersOf } from '../iso-systems/stack/paint.ts';
 import type { StackModel } from '../iso-systems/stack/model.ts';
@@ -15,11 +16,13 @@ import type { StackModel } from '../iso-systems/stack/model.ts';
  *  model's own. `kept` holds what each item was set to before (partial statuses add to it); it is updated. The new model */
 export function statusesOn(stack: StackModel, objects: StackObject[] | undefined, kept: Map<string, ItemStatus>, statuses: Record<string, ItemStatus | string>): StackModel {
   const m = structuredClone(stack) as StackModel, members = membersOf(m);
-  const things = new Map<string, { state?: string; screen?: unknown; link?: unknown }>([...members, ...[...m.floors.flatMap(f => f.resources ?? []), ...(m.roof?.resources ?? [])].map(r => [r.id, r] as const), ...m.floors.map(f => [f.id, f] as const)]);
+  const things = new Map<string, { state?: string; screen?: unknown; link?: unknown; ants?: boolean; from?: string }>([...members, ...[...m.floors.flatMap(f => f.resources ?? []), ...(m.roof?.resources ?? [])].map(r => [r.id, r] as const), ...m.floors.map(f => [f.id, f] as const), ...(m.links ?? []).map(l => [`${l.from}>${l.to}`, l] as const)]);
   const words: Record<string, ItemStatus> = {};
   for (const [id, v] of Object.entries(statuses)) {
     const ob = objects?.find(o => o.id === id || o.modelId === id), mid = ob?.modelId ?? modelIdOf(id), x = things.get(mid);
     if (!x) throw new Error(`set(): nothing on the stack is "${id}"`);
+    // (0.46.0) a link (`from>to`): whether it marches
+    if (mid.includes('>')) { if (typeof v === 'string' || typeof v.ants !== 'boolean') throw new Error(`set(): a link takes { ants: true | false } ("${id}")`); x.ants = v.ants; continue; }
     if (typeof v === 'string') { if (!Object.hasOwn(m.states, v)) throw new Error(`set(): the model's states have no "${v}"`); x.state = v; continue; }
     const was = kept.get(mid) ?? {}, now: ItemStatus = { ...was, ...v };
     if (v.drift === null) delete now.drift;
@@ -31,4 +34,6 @@ export function statusesOn(stack: StackModel, objects: StackObject[] | undefined
 }
 
 export { provide } from './stack-engine.ts';
-export { keepLabelsReadable, stackPicture, paintShown, shapeKey, repose, reopen, patchStatuses, turnAgent, ShowPaint, showTimeline, showPlan, msOf, AGENT_MOTION_CSS, membersOf, registerAgentMarks };
+/** the stack's own sheet: the agents' motion and (0.46.0) the links' looks */
+export const STACK_CSS = AGENT_MOTION_CSS + LINK_CSS;
+export { keepLabelsReadable, stackPicture, paintShown, shapeKey, repose, reopen, patchStatuses, turnAgent, ShowPaint, showTimeline, showPlan, msOf, membersOf, registerAgentMarks };

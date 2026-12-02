@@ -28,9 +28,10 @@ export function withStatuses(model: StackModel, objects: StackObject[] | undefin
   const byObject: Record<string, ItemStatus> = {}, words: [string, ItemStatus | string][] = [];
   for (const [id, v] of Object.entries(statuses)) { const ob = objects?.find(o => o.id === id || o.modelId === id); if (ob && typeof v !== 'string') byObject[ob.id] = v; else words.push([ob?.modelId ?? modelIdOf(id), v]); }
   const m = objects && Object.keys(byObject).length ? applyStatuses(model, objects, byObject) : structuredClone(model) as StackModel;
-  const things = new Map<string, { state?: string; screen?: unknown; link?: unknown }>([...membersOf(m), ...[...m.floors.flatMap(f => f.resources ?? []), ...(m.roof?.resources ?? [])].map(r => [r.id, r] as const), ...m.floors.map(f => [f.id, f] as const)]);
+  const things = new Map<string, { state?: string; screen?: unknown; link?: unknown; ants?: boolean; from?: string }>([...membersOf(m), ...[...m.floors.flatMap(f => f.resources ?? []), ...(m.roof?.resources ?? [])].map(r => [r.id, r] as const), ...m.floors.map(f => [f.id, f] as const), ...(m.links ?? []).map(l => [`${l.from}>${l.to}`, l] as const)]);
   for (const [mid, v] of words) {
     const x = things.get(mid); if (!x) throw new Error(`nothing on the stack is "${mid}"`);
+    if (mid.includes('>')) { if (typeof v === 'string' || typeof v.ants !== 'boolean') throw new Error(`a link takes { ants: true | false } ("${mid}")`); x.ants = v.ants; continue; }
     if (typeof v === 'string') { if (!Object.hasOwn(m.states, v)) throw new Error(`the model's states have no "${v}"`); x.state = v; }
     else { if (v.state !== undefined || v.activity !== undefined || v.drift !== undefined) x.state = lookOf(v); if (v.screen) x.screen = v.screen; if (v.link) x.link = v.link; }
   }

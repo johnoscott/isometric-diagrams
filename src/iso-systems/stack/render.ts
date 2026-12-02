@@ -81,7 +81,7 @@ export function renderStackAnimatedSvg(m: StackModel, o: StackAnimationOptions):
   const rules = keyframeRules(T, t => ({ ...Object.fromEntries(Object.entries(poseValues(geo, at(t), mode)).map(([c, v]) => [`.${c}`, v])), ...agentKeys(t) }), o.loop !== false);
   // the still underneath is `rest` (what reduced motion shows); the keyframes run over it
   const restAgents = Object.keys(reach).map(id => { const i = ids.indexOf(id), on = agentsAfter(geo, rest)[id] >= reach[id]; return `.st-ag${i}{opacity:${on ? 0 : 1}}.st-agl${i}{opacity:${on ? 1 : 0}}`; }).join('');
-  const painted = paintStack(svg, m, geo, { walls: o.walls !== false, mode, pose: rest, orderFor: closed, lateCopies: reach, theme: o.mode ?? 'light' });
+  const painted = paintStack(svg, m, geo, { walls: o.walls !== false, mode, pose: rest, orderFor: closed, lateCopies: reach, theme: o.mode ?? 'light', links: false });   // (0.46.0: an export's floors move; its links would not)
   return { svg: painted.replace('</style>', restAgents + rules + '</style>'), duration: T };
 }
 

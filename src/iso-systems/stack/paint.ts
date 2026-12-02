@@ -8,6 +8,7 @@ import type { StackGeometry } from './layout.ts';
 import { eyesOf, type Member, type StackModel, type Tone } from './model.ts';
 import { closedPose, poseCss, reach, slotDepths, type Pose, type StackMode } from './pose.ts';
 import { agentParts } from './agent.ts';
+import { linkLayerSvg, LINK_CSS } from './links.ts';
 
 /** a tone's colour: the host's CSS custom property, else this */
 export const TONE_COLOURS: Record<Tone, string> = { critical: '#d64545', warning: '#e8a33a', working: '#2f9e6a', good: '#2f9e6a', idle: '#9aa0ab', off: '#6b6f78', done: '#5b7fd1' };
@@ -52,6 +53,8 @@ export interface PaintOptions {
   /** (0.42.0) also paint each agent that can come in front of a higher floor a second time, after the highest it can, hidden
    *  (data-late; an animation shows one or the other): for an export that can't reorder */
   lateCopies?: Record<string, number>;
+  /** (0.46.0) the model's links, drawn over the building in the pose (default true; an export that moves its floors leaves them out) */
+  links?: boolean;
 }
 
 /** (0.42.0) Painting order, back to front: for each agent, the floor it is painted after. Its own floor, unless its foot (its
@@ -169,9 +172,13 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
     glyphs += `<g class="st-f${a.floor}"><g class="st-lab${a.floor} st-glyph" data-glyph="${esc(id)}"><circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="9" style="fill:${tone(a.tone)}" stroke="#fff" stroke-width="2"/>${glyph(a.glyph, c[0], c[1])}</g></g>`;
   }
   out = out.slice(0, l0) + keep.join('') + glyphs + out.slice(l1);
+  // (0.46.0) the links, over the building and under the names, at the pose drawn
+  if (o.links !== false && m.links?.length) out = out.replace('<g class="g-labels">', `${linkLayerSvg(m, geo, o.pose || closedPose(geo))}<g class="g-labels">`);
 
   // ---- the pose (closed unless said), and room in the frame for the mode's furthest ----
-  if (o.pose !== false) out = out.replace(/(<svg[^>]*>)/, `$1<style>${poseCss(geo, o.pose ?? closedPose(geo), mode)}</style>`);
+  // (0.46.0, and the links' looks: quiet, marching where ants)
+  const css = (o.pose !== false ? poseCss(geo, o.pose ?? closedPose(geo), mode) : '') + (o.links !== false && m.links?.length ? LINK_CSS : '');
+  if (css) out = out.replace(/(<svg[^>]*>)/, `$1<style>${css}</style>`);
   const [l, d, r, u] = reach(geo, mode);
   return out.replace(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/, (_, x, y, w, h) => `viewBox="${(+x - l).toFixed(0)} ${(+y - u).toFixed(0)} ${(+w + l + r).toFixed(0)} ${(+h + d + u).toFixed(0)}"`);
 }

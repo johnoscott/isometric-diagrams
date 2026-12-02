@@ -6,10 +6,10 @@
 // The files themselves are read by the host (or by this repository's own space reader, which is not part of the engine): what
 // this module takes is what was read, as plain facts (SpaceFacts, GroupFacts).
 
-import type { Floor, Member, Resource, StackModel, Tone, Glyph } from './model.ts';
+import type { Floor, Member, Resource, StackModel, Tone, Glyph, StackLink, LinkLook } from './model.ts';
 
 /** the kinds of object on a group's drawing */
-export const KINDS = ['group', 'workspace', 'manager', 'worker', 'service', 'schedule', 'room'] as const;
+export const KINDS = ['group', 'workspace', 'manager', 'worker', 'service', 'schedule', 'room', 'link'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** one object: its id (the host's: `space/key`), its kind, the id it has in the stack model, the floor it is on, its name */
@@ -31,7 +31,9 @@ export interface GroupFacts {
   title?: string;
   manager?: { key: string; name?: string };
   members: string[];
-  schedules?: { key: string; name?: string; every?: string }[];
+  schedules?: { key: string; name?: string; every?: string; /** (0.46.0) the object it prompts (its id) */ prompts?: string }[];
+  /** (0.46.0) the group's relationships, by object ids: who directs whom, and each service's owner */
+  relations?: { directs?: Record<string, string[]>; owners?: Record<string, string> };
 }
 
 /** a model id for an object id: `/` written `--` */
@@ -58,6 +60,8 @@ export interface ItemStatus {
   activity?: 'working' | 'idle' | 'waiting' | 'unknown';
   drift?: { kind: string; text: string } | null;
   screen?: 'quiet' | 'new' | 'asked' | 'attached';
+  /** (0.46.0) a link's: it marches (what is happening along it now) */
+  ants?: boolean;
   link?: 'connected' | 'connecting' | 'disconnected';
 }
 /** (group-state-1) a group's live state: every object's status, keyed by its id. A flat map, not the members' workspace
@@ -126,7 +130,14 @@ export interface StackFromSpacesOptions {
   core?: StackModel['core'];
   /** draw the members as agents (0.42.0), with these options; none: as before (avatars, rings and glyphs) */
   agents?: StackModel['agents'];
+  /** (0.46.0) the relationships drawn as links (true: in LINK_LOOKS' looks; or the looks by kind, over those): a group's manager's
+   *  seat to each floor's manager, a manager to its workers, `directs`, a schedule to what it prompts, a service to its owner */
+  links?: true | Record<string, LinkLook>;
 }
+/** (0.46.0) how stackFromSpaces' kinds of link look by default */
+export const LINK_LOOKS: Record<'seat' | 'manages' | 'directs' | 'prompts' | 'owns', LinkLook> = {
+  seat: { ink: '#7a7f8c', dash: 'dotted' }, manages: { ink: '#3d6fd6' }, directs: { ink: '#8a4fd8', dash: 'dashed' }, prompts: { ink: '#c77d00', dash: 'dashed' }, owns: { ink: '#1f8a6b' },
+};
 
 /** (0.42.0) A group's stack/1 model, and every object on it, from what its files say: a floor per member workspace (bottom up,
  *  lettered with its key), its manager and workers on it (by `role: manager`), its services; the group's own manager on the
@@ -172,6 +183,26 @@ export function stackFromSpaces(group: GroupFacts, spaces: SpaceFacts[], o: Stac
     ...(o.core ? { core: o.core } : {}),
     ...(o.agents ? { agents: o.agents } : {}),
   };
+  // (0.46.0) the relationships, between objects on the stack, once each
+  if (o.links) {
+    const links: StackLink[] = [], have = new Set(objects.map(x => x.id)), seen = new Set<string>();
+    const add = (from: string | undefined, to: string | undefined, kind: keyof typeof LINK_LOOKS) => {
+      if (!from || !to || from === to || !have.has(from) || !have.has(to) || seen.has(`${from}>${to}`)) return;
+      seen.add(`${from}>${to}`);
+      links.push({ from: modelIdOf(from), to: modelIdOf(to), kind });
+      objects.push({ id: `${from}>${to}`, kind: 'link', modelId: modelIdOf(`${from}>${to}`), name: `${kind}: ${from} → ${to}` });
+    };
+    const gm = group.manager ? `${group.group}/${group.manager.key}` : undefined;
+    for (const key of group.members) {
+      const mgr = objects.find(x => x.floor === key && x.kind === 'manager');
+      add(gm, mgr?.id, 'seat');
+      for (const w of objects.filter(x => x.floor === key && x.kind === 'worker')) add(mgr?.id, w.id, 'manages');
+    }
+    for (const [from, tos] of Object.entries(group.relations?.directs ?? {})) for (const to of tos) add(from, to, 'directs');
+    for (const x of group.schedules ?? []) add(`${group.group}/${x.key}`, x.prompts, 'prompts');
+    for (const [svc, owner] of Object.entries(group.relations?.owners ?? {})) add(svc, owner, 'owns');
+    if (links.length) { model.links = links; model.linkKinds = { ...LINK_LOOKS, ...(o.links === true ? {} : o.links) }; }
+  }
   return { model, objects };
 }
 
@@ -197,6 +228,8 @@ export function applyStatuses(model: StackModel, objects: StackObject[], items: 
     if (n) f.problems = n; else delete f.problems;
   }
   for (const x of m.roof?.members ?? []) put(x, true);
+  // (0.46.0) a link marches as its status says
+  for (const l of m.links ?? []) { const s = status(`${l.from}>${l.to}`); if (s?.ants !== undefined) l.ants = s.ants; }
   for (const r of m.roof?.resources ?? []) put(r, false);
   return m;
 }

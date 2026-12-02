@@ -24,7 +24,7 @@ test('a change asks for what it touches, and a changed test for itself; none for
   for (const f of ['src/iso-objects/ants.ts', 'src/iso-core/mono.ts']) assert.deepEqual(testsFor([f]), chromeTests().sort(), `${f}: the foundation`);
   assert.ok(testsFor(['src/iso-viewer/player.ts']).includes('grid-assemble'));
   assert.deepEqual(testsFor(['test/mono.test.ts']), ['mono']); assert.deepEqual(testsFor(['CHANGELOG.md', 'docs/design/MOTION.md']), []);
-  assert.deepEqual(testsFor(['test/layers.test.ts', 'test/check-change.test.ts']), [], 'run for every change'); assert.ok(ALWAYS.includes('check-change'));
+  assert.deepEqual(testsFor(['test/layers.test.ts', 'test/check-change.test.ts']), [], 'run for every change'); assert.ok(ALWAYS.includes('check-change')); assert.ok(ALWAYS.includes('test-list'), 'every change: each test file in npm test');
   const two = testsFor(['src/iso-editor/ui/rename.ts', 'src/player/isometric-diagram.ts']); assert.deepEqual(two, [...new Set(two)].sort());
 });
 

@@ -16,7 +16,8 @@ import { chromePath } from './chrome.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 /** run for every change, where they are here (this script's own among them: it never passes a change while that is red) */
-export const ALWAYS = ['check-change', 'layers-neutral', 'layers', 'public-scan', 'docs', 'baseline', 'transport'];
+// (0.46.0) test-list too: a new test file not in npm test is caught by every change, not only by a release's full run
+export const ALWAYS = ['check-change', 'test-list', 'layers-neutral', 'layers', 'public-scan', 'docs', 'baseline', 'transport'];
 /** what a changed path asks for: tests that drive Chrome, or build the package ('*': every test that drives Chrome). Paths from the root. */
 export const TOUCHES: [RegExp, string[]][] = [
   [/^src\/iso-editor\//, ['*']],

@@ -19,6 +19,9 @@ export interface StackGeometry {
   avatars: Record<string, { at: [number, number, number]; floor: number; tone: string; glyph?: string; plinth: [number, number, number] }>;
   /** (0.42.0) the members are drawn as agents */
   agents: boolean;
+  /** (0.46.0) where a link meets each thing, in its floor's frame (closed, unmoved): a member's body, a resource's top, a floor's
+   *  front edge (where its lettering is) */
+  anchors: Record<string, [number, number, number]>;
   /** the core: [x, y, side] */
   core: [number, number, number];
   /** the roof's marking band, in the roof's own frame: [x0, y0, x1, y1] */
@@ -38,13 +41,14 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
   const W = Math.max(22, Math.ceil((most + 1) * SLOT + 1));   // the members' slots and the manager's after them
   const floorIds = [...m.floors.map(f => f.id), `${m.id}-roof`];
   const Z = floorIds.map((_, k) => k * H);
-  const geo: StackGeometry = { W, D, T, H, Z, floors: floorIds, floorOf: {}, avatars: {}, agents: !!m.agents, core: [-2.8, 2.0, 2.4], band: [1.0, 3.6, W - 1, D - 0.8] };
+  const geo: StackGeometry = { W, D, T, H, Z, floors: floorIds, floorOf: {}, avatars: {}, anchors: {}, agents: !!m.agents, core: [-2.8, 2.0, 2.4], band: [1.0, 3.6, W - 1, D - 0.8] };
   const tone = (w?: string) => (w !== undefined && Object.hasOwn(m.states, w) ? m.states[w] : { tone: 'idle' as const, glyph: undefined });
   const mine = (k: number, id: string) => { geo.floorOf[id] = k; return id; };
 
-  const resourceNode = (k: number, r: Resource, at: [number, number]): Node => {
+  const resourceNode = (k: number, r: Resource, at: [number, number], origin: [number, number, number]): Node => {
     const size: Record<string, [number, number, number]> = { repo: [1.1, 1.1, 0.4], worktrees: [0.9, 0.9, 0.28], service: [1.0, 0.8, 0.6], schedule: [1.1, 0.9, 0.6], file: [0.8, 0.8, 0.25], store: [1.0, 1.0, 0.7] };
     const asset: Record<string, string> = { repo: 'folder', worktrees: 'file', service: 'server', schedule: 'terminal', file: 'file', store: 'volume' };
+    const sz = size[r.kind]; geo.anchors[r.id] = [origin[0] + at[0] + sz[0] / 2, origin[1] + at[1] + sz[1] / 2, origin[2] + sz[2]];
     return { id: mine(k, r.id), asset: asset[r.kind], size: size[r.kind], at, ...(r.kind === 'worktrees' ? {} : { label: r.label }), ...(r.sub ? { sub: r.sub } : {}), ...(r.kind === 'worktrees' ? { label: r.label } : {}) };
   };
   /** a member: its plinth, holding its avatar, its badge and its resources (repo front left, worktrees beside it, a service back right) */
@@ -55,17 +59,19 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
     // (0.42.0) an agent stands on its plinth's middle (AGENT_FOOT), as tall as it floats: its node holds its place and its name
     // over it (paint.ts draws the agent there); no badge (its mark is the agent's)
     const ag = !!m.agents, foot: [number, number] = ag ? AGENT_FOOT : [1.05, 0.95];
+    geo.anchors[x.id] = [at[0] + foot[0], at[1] + foot[1], Z[k] + T + 0.35 + (ag ? agentHeight(m.agents) * 0.62 : 1.0)];
     geo.avatars[x.id] = { at: [at[0] + foot[0], at[1] + foot[1], Z[k] + T + 0.35], floor: k, tone: t.tone, ...(t.glyph ? { glyph: t.glyph } : {}), plinth: [at[0], at[1], Z[k] + T + 0.35] };
     return {
       id: mine(k, `${x.id}-plinth`), asset: 'block', role: 'pad', size: [...PLINTH, 0.35], at, ...(ghost ? { ghost: true } : {}),
       nodes: [
         { id: mine(k, x.id), asset: avatarAsset(x.avatar), role: x.role === 'manager' ? 'lead' : 'work', size: [1.3, 1.3, ag ? agentHeight(m.agents) : 1.4], at: ag ? [foot[0] - 0.65, foot[1] - 0.65] : [0.4, 0.3], label: x.name, ...(x.sub ? { sub: x.sub } : {}), 'label-at': { side: 'above' }, ...(ghost ? { ghost: true } : {}) },
         ...(x.mark && !ag ? [{ id: mine(k, `${x.id}-badge`), asset: 'block', role: 'pad', size: [0.8, 0.8, 0.12], at: [1.75, 0.35], deco: [{ icon: x.mark }] }] : []),
-        ...res.slice(0, 4).map((r, i) => ({ ...resourceNode(k, r, spots[i]), ...(ghost ? { ghost: true } : {}) })),
+        ...res.slice(0, 4).map((r, i) => ({ ...resourceNode(k, r, spots[i], [at[0], at[1], Z[k] + T + 0.35]), ...(ghost ? { ghost: true } : {}) })),
       ],
     };
   };
   const floorNode = (k: number, f: Floor): Node => {
+    geo.anchors[f.id] = [2.4, D, Z[k] + T * 0.6];   // (its lettering, on the front edge)
     const t = tone(f.state).tone, down = t === 'off' || t === 'critical' && f.kind === 'remote', remote = f.kind === 'remote';
     const ghost = remote || t === 'off';
     const kids: Node[] = [];
@@ -80,13 +86,13 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
     // the members: the front row, left to right, a slot each
     (f.members ?? []).forEach((x, i) => kids.push(memberNode(k, x, [0.6 + i * SLOT, D - PLINTH[1] - 0.1], ghost)));
     // what is the floor's own (a base floor's services and schedules): in a row behind the strip, then one in front of it
-    (f.resources ?? []).forEach((r, i) => kids.push({ ...resourceNode(k, r, [0.8 + (i % Math.ceil(W / 3.4)) * 3.4, i < W / 3.4 ? clear + 0.2 : 4.6]), ...(ghost ? { ghost: true } : {}) }));
+    (f.resources ?? []).forEach((r, i) => kids.push({ ...resourceNode(k, r, [0.8 + (i % Math.ceil(W / 3.4)) * 3.4, i < W / 3.4 ? clear + 0.2 : 4.6], [0, 0, Z[k] + T]), ...(ghost ? { ghost: true } : {}) }));
     kids.push({ id: mine(k, `${f.id}-door`), asset: 'gate', role: 'lead', size: [0.3, 1.4, 1.0], at: [0.25, 3.0], ...(ghost ? { ghost: true } : {}) });
     return { id: mine(k, f.id), asset: 'block', role: down ? 'grey' : f.kind === 'base' ? 'grey' : k === 1 && m.floors.length > 2 ? 'slab' : 'blue', size: [W, D, T], at: [0, 0], ...(k ? { z: Z[k] } : {}), ...(remote ? { ghost: true } : {}), nodes: kids };
   };
   const roofK = floorIds.length - 1;
   const roofKids: Node[] = (m.roof?.members ?? []).map((x, i) => memberNode(roofK, x, [1.0 + i * (W - PLINTH[0] - 2) / Math.max(1, (m.roof?.members?.length ?? 1) - 1), 0.2]));
-  (m.roof?.resources ?? []).forEach((r, i) => roofKids.push(resourceNode(roofK, r, [W - 2.4 - i * 1.6, 0.4])));
+  (m.roof?.resources ?? []).forEach((r, i) => roofKids.push(resourceNode(roofK, r, [W - 2.4 - i * 1.6, 0.4], [0, 0, Z[roofK] + T])));
   roofKids.push({ id: mine(roofK, `${m.id}-roof-door`), asset: 'gate', role: 'lead', size: [0.3, 1.4, 1.0], at: [0.25, 3.0] });
   geo.band = [1.0, PLINTH[1] + 0.8, W - 1, D - 0.6];
   const nodes: Node[] = [

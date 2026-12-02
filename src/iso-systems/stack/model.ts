@@ -96,6 +96,15 @@ export interface Floor {
   /** a count of problems, shown as a badge on the slab's edge */
   problems?: number;
 }
+/** (0.46.0) a relationship between two things on the stack (members, resources, floors, by their ids): drawn as a line between
+ *  them in its kind's look, moved with their floors. `ants`: it marches (what a step talks about) */
+export interface StackLink { from: string; to: string; kind: string; ants?: boolean }
+/** (0.46.0) how a kind of link looks: a tone's colour or an ink (#rrggbb), and its dash */
+export const LINK_DASHES = ['solid', 'dashed', 'dotted'] as const;
+export interface LinkLook { tone?: Tone; ink?: string; dash?: (typeof LINK_DASHES)[number] }
+/** a link's id: its two ends, `from>to` */
+export const linkIdOf = (l: Pick<StackLink, 'from' | 'to'>) => `${l.from}>${l.to}`;
+
 export interface StackModel {
   version: 1;
   id: string;
@@ -114,6 +123,10 @@ export interface StackModel {
   agents?: AgentsOptions;
   /** the few words the engine draws that aren't in the model's names. Required */
   words: { emptyDesk: string; emptyDeskSub?: string };
+  /** (0.46.0) relationships between things on the stack, drawn as lines between them */
+  links?: StackLink[];
+  /** (0.46.0) the host's link kinds → how each looks (a kind not named: a quiet grey line). The engine has no kinds of its own */
+  linkKinds?: Record<string, LinkLook>;
 }
 
 export interface StackProblem { path: string; message: string }
@@ -187,6 +200,31 @@ export function checkStack(m: unknown): StackProblem[] {
   if (isObj(m.roof)) {
     (Array.isArray(m.roof.members) ? m.roof.members : []).forEach((x, j) => member(x, `/roof/members/${j}`));
     (Array.isArray(m.roof.resources) ? m.roof.resources : []).forEach((r, j) => resource(r, `/roof/resources/${j}`));
+  }
+  // (0.46.0) links: between two different things the model has, once each way
+  if (m.linkKinds !== undefined) {
+    if (!isObj(m.linkKinds)) bad('/linkKinds', 'the host\'s link kinds → looks: an object');
+    else for (const [k, v] of Object.entries(m.linkKinds)) {
+      if (!isObj(v)) { bad(`/linkKinds/${k}`, 'a look: { tone?, ink?, dash? }'); continue; }
+      if (v.tone !== undefined && !TONES.includes(v.tone as Tone)) bad(`/linkKinds/${k}/tone`, `one of ${TONES.join(', ')}`);
+      if (v.ink !== undefined && (typeof v.ink !== 'string' || !/^#[0-9a-f]{6}$/i.test(v.ink))) bad(`/linkKinds/${k}/ink`, 'a colour, #rrggbb');
+      if (v.dash !== undefined && !(LINK_DASHES as readonly unknown[]).includes(v.dash)) bad(`/linkKinds/${k}/dash`, `one of ${LINK_DASHES.join(', ')}`);
+    }
+  }
+  if (m.links !== undefined) {
+    if (!Array.isArray(m.links)) bad('/links', 'a list of links: { from, to, kind }');
+    else {
+      const seen = new Set<string>();
+      m.links.forEach((l, i) => {
+        const p = `/links/${i}`;
+        if (!isObj(l)) return bad(p, 'a link is an object: { from, to, kind }');
+        for (const end of ['from', 'to'] as const) if (typeof l[end] !== 'string' || !ids.has(l[end] as string)) bad(`${p}/${end}`, 'the id of a member, a resource or a floor on the stack');
+        if (l.from === l.to) bad(`${p}/to`, 'another thing than from');
+        if (typeof l.kind !== 'string' || !l.kind) bad(`${p}/kind`, 'its kind: a word (linkKinds says how it looks)');
+        if (l.ants !== undefined && typeof l.ants !== 'boolean') bad(`${p}/ants`, 'true or false');
+        const k = `${l.from}>${l.to}`; if (seen.has(k)) bad(p, `"${k}" is linked twice`); seen.add(k);
+      });
+    }
   }
   return out;
 }

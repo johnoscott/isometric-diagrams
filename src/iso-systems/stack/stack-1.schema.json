@@ -179,6 +179,68 @@
      "maximum": 6
     }
    }
+  },
+  "links": {
+   "type": "array",
+   "description": "(0.46.0) relationships between things on the stack (members, resources, floors, by id), drawn as lines between them that move with their floors",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "from",
+     "to",
+     "kind"
+    ],
+    "properties": {
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string",
+      "minLength": 1,
+      "description": "the host's word; linkKinds says how it looks"
+     },
+     "ants": {
+      "type": "boolean",
+      "description": "it marches"
+     }
+    }
+   }
+  },
+  "linkKinds": {
+   "type": "object",
+   "description": "(0.46.0) the host's link kinds → how each looks (a kind not named: a quiet grey line)",
+   "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "tone": {
+      "enum": [
+       "critical",
+       "warning",
+       "working",
+       "good",
+       "idle",
+       "off",
+       "done"
+      ]
+     },
+     "ink": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+     },
+     "dash": {
+      "enum": [
+       "solid",
+       "dashed",
+       "dotted"
+      ]
+     }
+    }
+   }
   }
  },
  "$defs": {

@@ -253,6 +253,28 @@ click pauses it; a floor clicked moves in place without changing the show; Play 
 **A new opening in place** (0.43.0): outside a show too, a new `opening` for the same model swaps the drawing's contents (its
 slot shells, its frame) and moves the floors there from where they were, the agents kept in painting order.
 
+## Links (0.46.0)
+
+Relationships between things on the stack, drawn by the engine as lines between them: `links: [{ from, to, kind, ants? }]`, each
+end the id of a member, a resource or a floor. A link's id is `from>to`. The kinds are the host's words; `linkKinds` says how each
+looks (`{ tone?, ink?: '#rrggbb', dash?: 'solid' | 'dashed' | 'dotted' }`; a kind it doesn't name is a quiet grey line, and a
+host's CSS custom property `--stack-link-<kind>` wins over the ink).
+
+- Each end is where its thing is: a member's body, a resource's top. An end on a closed floor meets the floor's lettering; a
+  link with both ends on closed floors isn't drawn. The links are part of the drawing, over the building and under the names,
+  and move with their floors: live, each frame while the floors move, from the floors' slides as they are in that frame, so a
+  link is never a frame behind its floor.
+- `ants: true` marches it (wider, solid ink, its dashes moving; still under reduced motion): what a step is about.
+- `stackFromSpaces(group, spaces, { …, links: true })` derives them from the group's facts, with its own kinds and looks
+  (`LINK_LOOKS`): `seat` (the group's manager to each floor's manager), `manages` (a floor's manager to its workers), `directs`
+  (`relations.directs`), `prompts` (a schedule's `prompts`), `owns` (`relations.owners`: a service to its owner). Each link is
+  an object too (kind `link`, id `engine/lead>engine/kit`).
+- A link's status is `{ ants }`: `el.set({ 'studio/gm>engine/lead': { ants: true } })`, a show step's `set`, a group state's
+  item. A click on a link raises `select` with `kind: 'link'`.
+- `linkPaths`, `linkPathsIn(model, geo, pose)` and `linkLayerSvg` are the paths and the layer, for a host that draws itself.
+  **The animated export (`renderStackAnimatedSvg`) leaves the links out**: its floors move by CSS keyframes, which a link
+  can't follow. For the links in an export, export a still (`renderStackSvg` in the opening you want): it draws them.
+
 ## A block (0.38.0)
 
 `block/1` puts several stacks on one block: the buildings stand in a row along the back of a plate, a door from each onto
