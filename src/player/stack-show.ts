@@ -10,6 +10,10 @@ import { applyStatuses, lookOf, modelIdOf, type ItemStatus, type StackObject } f
 import { membersOf } from '../iso-systems/stack/paint.ts';
 import type { StackModel } from '../iso-systems/stack/model.ts';
 import { patchStatuses, repose, reopen, rebuild, shapeKey, type StackShown } from './stack-live.ts';
+import { toBlock, fromBlock, isBlockShown, blockOwn } from './stack-block.ts';
+/** a frame widened or heightened to an aspect, about its middle */
+const fitTo = (f: [number, number, number, number], aspect: number): [number, number, number, number] => { const [x, y, w, h] = f; return w / h > aspect ? [x, y + h / 2 - w / aspect / 2, w, w / aspect] : [x + w / 2 - (h * aspect) / 2, y, h * aspect, h]; };
+import type { BlockModel } from '../iso-systems/stack/block.ts';
 
 /** the plan as the player's timeline: a beat a step; the camera is the paint's (at gives none) */
 export function showTimeline(plan: ShowPlan): Timeline {
@@ -40,7 +44,10 @@ export function withStatuses(model: StackModel, objects: StackObject[] | undefin
 
 /** (0.47.0) a building a show can switch to: its model and objects, and `as`: what each of the element's own stack's objects
  *  became in it (object ids, old → new; one not named is the same, or gone if it isn't in this building) */
-export interface ShowBuilding { model: StackModel; objects?: StackObject[]; as?: Record<string, string> }
+export type ShowBuilding = { model: StackModel; objects?: StackObject[]; as?: Record<string, string> }
+  /** (0.49.0) or a block (block/1): separate buildings, drawn by the block part; the floors and members found in both move */
+  | { block: BlockModel; model?: undefined; objects?: StackObject[]; as?: Record<string, string> };
+const isBlock = (b: ShowBuilding | undefined): b is ShowBuilding & { block: BlockModel } => !!b && 'block' in b && !!b.block;
 
 /** a show's paint: what it showed last, and the frame each view gives */
 export class ShowPaint {
@@ -57,7 +64,12 @@ export class ShowPaint {
     this.plan = plan; this.base = base; this.baseObjects = objects; this.shown = shown; this.onStep = onStep; this.buildings = buildings; this.onBuilding = onBuilding;
   }
   /** the building shown now: its model and objects */
-  get current(): ShowBuilding { return this.#building !== undefined ? this.buildings[this.#building] : { model: this.base, ...(this.baseObjects ? { objects: this.baseObjects } : {}) }; }
+  get current(): ShowBuilding & { model: StackModel } {
+    const b = this.#building !== undefined ? this.buildings[this.#building] : undefined;
+    // ((0.49.0) a block: what the stack shown last was, its objects the block's own)
+    if (isBlock(b)) return { ...b, model: this.shown()?.model ?? this.base } as ShowBuilding & { model: StackModel };
+    return (b as ShowBuilding & { model: StackModel } | undefined) ?? { model: this.base, ...(this.baseObjects ? { objects: this.baseObjects } : {}) };
+  }
   get objects(): StackObject[] | undefined { return this.current.objects; }
   /** (0.44.0) draw the show's state again at the next paint (after the reader changed the stack by hand) */
   reset(): void { this.#done = -1; }
@@ -91,9 +103,12 @@ export class ShowPaint {
         const next = withStatuses(b.model, b.objects, set);
         const as: Record<string, string> = {};
         for (const o of (was !== undefined ? this.buildings[was].objects : this.baseObjects) ?? []) { const n = carry(o.id); if (n !== undefined && n !== o.id) as[o.modelId] = modelIdOf(n); }
-        rebuild(root, s, next, opening, open, as, forward);
+        // (0.49.0) to a block, from one, or (0.47.0) between stacks
+        if (isBlock(this.buildings[at.building ?? '\u0000'])) toBlock(root, s, (this.buildings[at.building!] as { block: BlockModel }).block, as, forward);
+        else if (isBlockShown(root)) fromBlock(root, s, next, opening, open, as, forward);
+        else rebuild(root, s, next, opening, open, as, forward);
         this.onBuilding(at.building, carry);
-      } else {
+      } else if (!isBlockShown(root)) {   // ((0.49.0) a block shown: nothing of a stack's to change)
         const next = withStatuses(this.current.model, this.objects, at.set);
         if (opening !== s.opening || shapeKey(next) !== shapeKey(s.model)) reopen(root, s, next, opening, open, forward);
         else {
@@ -107,7 +122,9 @@ export class ShowPaint {
     const r = (root as SVGSVGElement).getBoundingClientRect(), aspect = r.width && r.height ? r.width / r.height : 1.6;
     // (0.47.0) a view of an object, in another building: that object as it is named there
     const here = (v: ShowPaint['plan']['views'][string] | undefined) => { if (!v || v.fit === 'all' || this.#building === undefined || this.objects?.some(o => o.id === v.fit)) return v; const n = this.rename(undefined, this.#building)(v.fit); return n ? { ...v, fit: n } : { ...v, fit: 'all' }; };
-    const frame = (name: string | null) => viewBoxOf(name ? here(this.plan.views[name]) : null, s.geo, s.model, s.pose, s.own, aspect, this.objects);
+    // ((0.49.0) a block shown: the whole block, its own frame)
+    const blockFrame = blockOwn(root);
+    const frame = (name: string | null) => (blockFrame ? fitTo(blockFrame, aspect) : viewBoxOf(name ? here(this.plan.views[name]) : null, s.geo, s.model, s.pose, s.own, aspect, this.objects));
     const to = frame(at.view), clock = this.#cam ? (performance.now() - this.#cam.at) / CAMERA_MS : 1;
     if (clock >= 1) this.#cam = undefined;
     const vb = this.#cam && this.#cam.from.length === 4 && this.#cam.from.every(Number.isFinite) ? easeView(this.#cam.from, to, clock) : t - at.viewSince < CAMERA_MS ? easeView(frame(at.prevView), to, (t - at.viewSince) / CAMERA_MS) : to;

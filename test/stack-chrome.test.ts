@@ -1,6 +1,6 @@
 // (0.36.0) A stack mounted live in Chrome (src/iso-systems/stack/mount.ts): update(model) animates only what changed (its old
 // look fades off it), what came fades in and what went fades out, and nothing that stayed is touched; open and close; an
-// initial floor, the first of the host's that is a floor; the pose (6.6 out, names shown); clicks (select, open, ask the host),
+// initial floor, the first of the host's that is a floor; the pose (out by its depth less the headroom, names shown); clicks (select, open, ask the host),
 // Enter and Escape, the floors as buttons; setMode('all'); under reduced motion every change is at once. In the serial part.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +10,18 @@ import { chromePath } from '../scripts/chrome.mjs';
 
 let chrome: string | undefined;
 try { chrome = chromePath(); } catch { chrome = undefined; }
+// (0.49.0) where a pose puts a floor, from the model's own geometry (deeper floors with their rows, 0.7 platforms), not a constant:
+// the transform the pose gives floor k, and a check that a floor out is just clear of the floor above (it comes out by the
+// floor's depth less the headroom, so the floor above overhangs it by the headroom: 1.4, as before)
+import { readFileSync } from 'node:fs';
+const { stackDocument, blockDrawing, openPose } = await import('../src/iso-systems/stack/index.ts');
+const { poseValues } = await import('../src/iso-systems/stack/pose.ts');
+const NEUTRAL = JSON.parse(readFileSync(new URL('./fixtures/stack/neutral.stack.json', import.meta.url), 'utf8')), NEUTRAL_BLOCK = JSON.parse(readFileSync(new URL('./fixtures/stack/neutral.block.json', import.meta.url), 'utf8'));
+const SG = stackDocument(NEUTRAL).geo, BG = blockDrawing(NEUTRAL_BLOCK).geo.stacks;
+const want = (g: typeof SG, pose: ReturnType<typeof openPose>, k: number, mode: 'one' | 'all') => { const m = /translate\(([-\d.]+)px,([-\d.]+)px\)/.exec(poseValues(g, pose, mode)[`st-f${k}`].transform)!; return [Number(m[1]), Number(m[2])]; };
+const at = (t: string) => { const m = /matrix\(1, 0, 0, 1, ([-\d.]+), ([-\d.]+)\)/.exec(t); return m ? [Number(m[1]), Number(m[2])] : [0, 0]; };
+const near = (t: string, w: number[]) => { const g = at(t); return Math.abs(g[0] - w[0]) < 0.6 && Math.abs(g[1] - w[1]) < 0.6; };
+const clearOfAbove = (g: typeof SG) => Math.abs((g.D - (g.D - (g.H - g.T))) - 1.4) < 1e-9;
 
 test('a stack live: update animates the difference only; opening, clicks and keys, setMode; reduced motion at once', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
   const js = (await bundlePage('test/adapters/stack-page.ts', ['../src/iso-systems/schema.json'])).outputFiles[0].contents;
@@ -24,7 +36,8 @@ test('a stack live: update animates the difference only; opening, clicks and key
     const shown = (sel: string) => ev<number>(`return Number(getComputedStyle(document.querySelector('#s ${sel}')).opacity);`);
     assert.equal(await shown('[data-item="h-motion"][data-part="label"]'), 1, 'the open floor shows its names');
     assert.equal(await shown('[data-item="h-chat"][data-part="label"]'), 0, 'a closed one hides its own');
-    assert.match(await ev<string>(`return getComputedStyle(document.querySelector('#s .st-f2')).transform;`), /matrix\(1, 0, 0, 1, -194\.\d+, 112\.\d+\)/, 'out by 6.6, just clear of the floor above');
+    assert.ok(near(await ev<string>(`return getComputedStyle(document.querySelector('#s .st-f2')).transform;`), want(SG, openPose(SG, 'one', 2), 2, 'one')), 'out by its depth less the headroom');
+    assert.ok(clearOfAbove(SG), 'just clear of the floor above: it overhangs by the headroom, 1.4');
     // one member's state changes: its ring and glyph change, and only they; nothing else is replaced or animated
     const r = await ev<{ animated: string[]; ghosts: number; sameEditor: boolean; tone: string | null }>(`
       const before = document.querySelector('#s [data-item="h-editor-plinth"]').outerHTML;
@@ -64,7 +77,7 @@ test('a stack live: update animates the difference only; opening, clicks and key
     const all = await ev<{ mode: string; base: string; roof: string }>(`s.setMode('all'); await tick(${motion === 'reduce' ? 50 : 1700});
       const tf = sel => getComputedStyle(document.querySelector('#s ' + sel)).transform;
       return { mode: s.mode, base: tf('.st-f0'), roof: tf('.st-f5') };`);
-    assert.equal(all.mode, 'all'); assert.match(all.base, /matrix\(1, 0, 0, 1, -971\.\d+, 858\.5\)/, 'the base out by 6.6 × 5, and (0.39.1) down by 1.75 × 5'); assert.match(all.roof, /none|matrix\(1, 0, 0, 1, 0, 0\)/);
+    assert.equal(all.mode, 'all'); assert.ok(near(all.base, want(SG, openPose(SG, 'all'), 0, 'all')), 'the base out furthest, and (0.39.1) down a station a floor'); assert.match(all.roof, /none|matrix\(1, 0, 0, 1, 0, 0\)/);
     if (motion === 'reduce') assert.equal(await ev<number>(`s.close(); return document.getElementById('s').getAnimations({ subtree: true }).length;`), 0, 'reduced motion: nothing moves, it is there');
     await ev(`s.dispose();`);
     assert.equal(await ev<string>(`return document.getElementById('s').innerHTML;`), '');
@@ -113,11 +126,11 @@ test('a block live: one building open at a time, clicks across buildings and the
       document.querySelector('#b [data-building="ours"] [data-item="h-editor"] *').dispatchEvent(new MouseEvent('click', { bubbles: true }));
       return { first, moved, sel, ope, buttons: [...document.querySelectorAll('#b [role="button"]')].map(e => e.getAttribute('aria-label')) };`);
     assert.deepEqual((r.first as Record<string, unknown>).opened, { building: 'ours', floor: 'diagrams' });
-    assert.match((r.first as Record<string, string>).ours, /matrix\(1, 0, 0, 1, -194\.\d+, 112\.\d+\)/, 'ours: its floor 2 out by 6.6');
+    assert.ok(near((r.first as Record<string, string>).ours, want(BG[0].geo, openPose(BG[0].geo, 'one', 2), 2, 'one')) && clearOfAbove(BG[0].geo), 'ours: its floor 2 out, just clear of the floor above');
     assert.match((r.first as Record<string, string>).other, /none|matrix\(1, 0, 0, 1, 0, 0\)/, 'the other building closed');
     assert.deepEqual((r.moved as Record<string, unknown>).opened, { building: 'other', floor: 'o-lanes' });
     assert.match((r.moved as Record<string, string>).ours, /none|matrix\(1, 0, 0, 1, 0, 0\)/, 'ours closed again');
-    assert.match((r.moved as Record<string, string>).other, /matrix\(1, 0, 0, 1, -194\.\d+, 112\.\d+\)/, 'the other building\'s floor out');
+    assert.ok(near((r.moved as Record<string, string>).other, want(BG[1].geo, openPose(BG[1].geo, 'one', 1), 1, 'one')), 'the other building\'s floor out');
     assert.deepEqual(r.ope, ['other/o-lanes'], 'a second click asks the host, with the building');
     assert.deepEqual(r.sel, ['gm', 'h-editor'], 'members across the street and in a building select');
     assert.deepEqual((r.buttons as string[]).slice(0, 2), ['our group: B · SERVICES AND SCHEDULES', 'our group: G · LOBBY'], 'the floors as buttons, building by building, bottom up');
@@ -136,7 +149,7 @@ test('a block live: one building open at a time, clicks across buildings and the
       document.querySelector('#b [data-building="other"] [data-item="o-design"][data-part="block"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick(100);
       return { ...out, esc: b.opened ?? null };`);
     assert.equal(a.mode, 'all'); assert.deepEqual(a.opened, { building: 'other' });
-    assert.match(a.base, /matrix\(1, 0, 0, 1, -388\.\d+, 343\.4\)/, 'the other building\'s base out by 6.6 × 2, and (0.39.1) down by 1.75 × 2');
+    assert.ok(near(a.base, want(BG[1].geo, openPose(BG[1].geo, 'all'), 0, 'all')), 'the other building\'s base out, and (0.39.1) down a station a floor');
     assert.equal(a.under, 0, 'across the street, unnamed under the staircase');
     assert.equal(a.esc, null, 'Escape closes');
     if (motion === 'reduce') assert.equal(await ev<number>(`b.open('ours'); return document.getElementById('b').getAnimations({ subtree: true }).length;`), 0);

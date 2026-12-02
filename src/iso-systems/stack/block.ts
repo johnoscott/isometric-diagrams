@@ -35,6 +35,8 @@ export interface BlockModel {
   road?: { label: string };
   states: StackModel['states'];
   words: StackModel['words'];
+  /** (0.49.0) its buildings' members drawn as agents, as a stack's `agents` */
+  agents?: StackModel['agents'];
 }
 export interface BlockOptions {
   theme: string;
@@ -64,7 +66,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 /** a building's stack as a stack/1 model of its own (the block's states and words; its label above its core) */
 export function buildingStack(m: BlockModel, b: StackBuilding): StackModel {
-  return { version: 1, id: b.id, marking: b.stack.marking, floors: b.stack.floors, ...(b.stack.roof ? { roof: b.stack.roof } : {}), core: { label: b.label, ...(b.sub ? { sub: b.sub } : {}) }, states: m.states, words: m.words };
+  return { version: 1, id: b.id, marking: b.stack.marking, floors: b.stack.floors, ...(b.stack.roof ? { roof: b.stack.roof } : {}), core: { label: b.label, ...(b.sub ? { sub: b.sub } : {}) }, states: m.states, words: m.words, ...(m.agents ? { agents: m.agents } : {}) };
 }
 
 /** what is wrong with a block model, as paths and messages (none: it draws) */
@@ -89,7 +91,7 @@ export function checkBlock(m: unknown): StackProblem[] {
     if (b.away === true) { if (b.state !== undefined && (typeof b.state !== 'string' || !isObj(m.states) || !Object.hasOwn(m.states, b.state))) bad(`${p}/state`, 'a state word the model\'s states has'); return; }
     if (!isObj(b.stack)) return bad(`${p}/stack`, 'a stack ({ marking, floors, roof? }), or away: true');
     // the stack's own checks, on the stack this building is
-    const sm = { version: 1, id: b.id, marking: b.stack.marking, floors: b.stack.floors, roof: b.stack.roof, states: m.states, words: m.words };
+    const sm = { version: 1, id: b.id, marking: b.stack.marking, floors: b.stack.floors, roof: b.stack.roof, states: m.states, words: m.words, ...(m.agents !== undefined ? { agents: m.agents } : {}) };
     for (const q of checkStack(sm)) if (!['/version', '/id'].includes(q.path)) bad(q.path.startsWith('/floors') || q.path.startsWith('/roof') || q.path === '/marking' ? `${p}/stack${q.path}` : q.path, q.message);
     ids(b.stack, `${p}/stack`);
   });

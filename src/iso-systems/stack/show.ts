@@ -154,7 +154,7 @@ export function viewBoxOf(view: ShowView | null | undefined, geo: StackGeometry,
   const u = (k: number) => pose[k]?.u ?? 0, zz = (k: number) => pose[k]?.z ?? 0, tall = geo.agents ? agentHeight(model.agents) + 0.6 : 1.8;
   let box: [number, number, number, number, number, number] | undefined, pad = view.margin;
   const k = geo.floors.indexOf(modelId);
-  if (k >= 0) { box = [0, u(k), geo.Z[k] + zz(k), geo.W, geo.D + u(k), geo.Z[k] + zz(k) + geo.T + 0.35 + tall]; pad ??= 30; }
+  if (k >= 0) { box = [0, u(k), geo.Z[k] + zz(k), geo.W, geo.D + u(k), geo.Z[k] + zz(k) + geo.T + 0.7 + tall]; pad ??= 30; }
   else if (geo.avatars[modelId]) { const a = geo.avatars[modelId], f = a.floor, [px, py, pz] = a.plinth; box = [px, py + u(f), pz + zz(f), px + 3.6, py + 3.2 + u(f), pz + zz(f) + tall]; pad ??= 160; }
   if (!box) return own;
   const [x0, y0, z0, x1, y1, z1] = box, pts = [x0, x1].flatMap(x => [y0, y1].flatMap(y => [z0, z1].map(z => iso(x, y, z))));

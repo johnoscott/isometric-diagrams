@@ -68,7 +68,7 @@
   },
   "states": {
    "type": "object",
-   "description": "the host's state words \u2192 the engine's tones (and an optional glyph; for agents, their eyes)",
+   "description": "the host's state words → the engine's tones (and an optional glyph; for agents, their eyes)",
    "additionalProperties": {
     "type": "object",
     "required": [
@@ -127,6 +127,22 @@
     },
     "emptyDeskSub": {
      "type": "string"
+    },
+    "roles": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "(0.49.0) the role words lettered on each agent's platform (its right edge), the host's: none given, none drawn",
+     "properties": {
+      "member": {
+       "type": "string"
+      },
+      "manager": {
+       "type": "string"
+      },
+      "groupManager": {
+       "type": "string"
+      }
+     }
     }
    }
   },
@@ -177,6 +193,18 @@
      "type": "number",
      "minimum": 0,
      "maximum": 6
+    },
+    "leadRim": {
+     "type": "boolean",
+     "description": "(0.49.0) a thin rim round a lead's platform, in a darker shade of its colour (default off)"
+    },
+    "leadScreen": {
+     "enum": [
+      "curved-right",
+      "curved-front",
+      "front"
+     ],
+     "description": "(0.49.0) a lead's screen: curved round its front-right (the default), curved round its front, or flat in front of it; a screen between the lead and the viewer is see-through from behind"
     }
    }
   },

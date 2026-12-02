@@ -116,6 +116,11 @@ test('the package\'s tarball holds the bundles, their declarations, the assets, 
   const el = readFileSync(join(OUT, 'isometric-diagram.js'), 'utf8');
   assert.deepEqual(el.match(/\bimport\s*\([^)]*\)/g), ['import("./isometric-stack.js")'], 'the element imports it from beside itself, by a literal relative specifier');
   assert.ok(!el.includes('import.meta'), 'no URL computed from import.meta');
+  // (0.49.0) and the stack part's block part, the third file, the same way: beside them, imported by the stack part only
+  assert.ok(paths.includes('isometric-block.js'), 'isometric-block.js packed beside them');
+  const st = readFileSync(join(OUT, 'isometric-stack.js'), 'utf8');
+  assert.deepEqual(st.match(/\bimport\s*\([^)]*\)/g), ['import("./isometric-block.js")'], 'the stack part imports it from beside itself, by a literal relative specifier');
+  assert.ok(!st.includes('import.meta'), 'no URL computed from import.meta');
 });
 
 // 0.9.0 (D(b)): the package carries no one else's marks. Packed for real, every file of the tarball is read: no brand
@@ -391,11 +396,15 @@ test('/transport and /player (0.16.0): the transport alone; <isometric-diagram>,
   assert.deepEqual(src.filter(i => !/^src\/(iso-core|iso-objects|iso-viewer|iso-systems|player)\//.test(i)), []);
   console.log(`# isometric-diagram.js: ${b.bytes} bytes, ${b.gzip} gzipped`);
   // (0.22.0) and within 3% of what is recorded (test/baseline/player-size.json, re-recorded only on review)
-  const want = JSON.parse(readFileSync(new URL('./baseline/player-size.json', import.meta.url), 'utf8')) as { min: number; gzip: number; stack: { min: number; gzip: number } };
+  const want = JSON.parse(readFileSync(new URL('./baseline/player-size.json', import.meta.url), 'utf8')) as { min: number; gzip: number; stack: { min: number; gzip: number }; block?: { min: number; gzip: number } };
   assert.deepEqual([b.bytes <= want.min * 1.03, b.gzip <= want.gzip * 1.03], [true, true], `isometric-diagram.js: ${b.bytes} bytes (recorded ${want.min}), ${b.gzip} gzipped (recorded ${want.gzip}): over 3%`);
   // (0.45.0) its stack part, isometric-stack.js, the same way
   console.log(`# isometric-stack.js: ${b.stack.bytes} bytes, ${b.stack.gzip} gzipped`);
   assert.deepEqual([b.stack.bytes <= want.stack.min * 1.03, b.stack.gzip <= want.stack.gzip * 1.03], [true, true], `isometric-stack.js: ${b.stack.bytes} bytes (recorded ${want.stack.min}), ${b.stack.gzip} gzipped (recorded ${want.stack.gzip}): over 3%`);
+  // (0.49.0) the block part, isometric-block.js, the same way (its first record comes with the release that splits it out)
+  console.log(`# isometric-block.js: ${b.block.bytes} bytes, ${b.block.gzip} gzipped`);
+  assert.ok(want.block, 'isometric-block.js: no size recorded');
+  assert.deepEqual([b.block.bytes <= want.block!.min * 1.03, b.block.gzip <= want.block!.gzip * 1.03], [true, true], `isometric-block.js: ${b.block.bytes} bytes (recorded ${want.block!.min}), ${b.block.gzip} gzipped (recorded ${want.block!.gzip}): over 3%`);
   const P = await import(pathToFileURL(join(OUT, 'isometric-diagram.js')).href), T = await import(pathToFileURL(join(OUT, 'js/iso-viewer/transport.js')).href);
   assert.deepEqual([typeof P.IsometricDiagram, typeof P.mountPlayer, typeof P.PLAY_CSS, typeof T.transport], ['function', 'function', 'string', 'function']);
 });
@@ -527,4 +536,27 @@ test('a fresh host type-checks an import of every subpath, strict, with nothing 
   mkdirSync(join(app, 'node_modules/@types'), { recursive: true });
   for (const dep of ['@types/react', 'csstype']) symlinkSync(new URL(`../node_modules/${dep}`, import.meta.url).pathname, join(app, 'node_modules', dep));
   assert.equal(check('bundler', 'ESNext', false), '', 'and /remotion, given React\'s types');
+});
+
+// (0.49.0) the stack part's block part, the third file: a page of stacks never fetches it; a show with a block among its buildings
+// fetches it once and draws the block with the stack part's own modules (none bundled twice), under a CSP of 'self'
+test('isometric-stack.js loads isometric-block.js only for a show with a block, and draws it with the stack part\'s modules: in Chrome, under a strict CSP (0.49.0)', { skip: chrome ? false : 'no Chrome', timeout: 120000 }, async () => {
+  const { playerIso } = await import('../scripts/build-iso.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'iso-block-')), b = await playerIso(dir);
+  assert.deepEqual(Object.keys(b.block.metafile.inputs).filter(i => /^src\/(iso-systems\/(compile|validate|catalog)|iso-objects|iso-viewer|iso-core)/.test(i) || /^src\/iso-systems\/stack\/(layout|paint|pose|render|model|agent|links)\.ts$/.test(i)), [], 'no engine and no stack drawing in the block part: the stack part gives them');
+  const { twoBecomeOne } = await import('./fixtures/stack/group.ts'), G = twoBecomeOne();
+  const show = { show: 1, timeline: [{ say: 'two workspaces', building: 'apart', hold: '1s' }, { say: 'a group', building: 'group', hold: '1s' }] };
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>block</title></head><body><isometric-diagram id="a" mode="light" controls></isometric-diagram><script type="module" src="t.js"></script><script type="module" src="page.js"></script></body></html>';
+  const t = "window.__t = { errors: [] }; addEventListener('error', e => __t.errors.push(e.message)); addEventListener('unhandledrejection', e => __t.errors.push(String(e.reason))); addEventListener('securitypolicyviolation', e => __t.errors.push('CSP ' + e.violatedDirective));";
+  await drivePage(chrome!, readFileSync(join(dir, 'isometric-diagram.js')), '__t', async ({ ev, until }) => {
+    const fetched = () => ev<string[]>('return performance.getEntriesByType("resource").map(e => new URL(e.name).pathname)');
+    await until('!!customElements.get("isometric-diagram") && !!document.getElementById("a").shadowRoot', 'the element defined');   // (a property set before it is would shadow its own)
+    await ev(`const el = document.getElementById('a'); el.stack = ${JSON.stringify(G.group)}; return 0`);
+    await until('document.getElementById("a").shadowRoot?.querySelector(".iso-play-stage svg [data-floor]")', 'a stack drawn');
+    assert.ok(!(await fetched()).includes('/isometric-block.js'), 'a stack alone: no block part fetched');
+    await ev(`const el = document.getElementById('a'); el.buildings = { apart: { block: ${JSON.stringify(G.apart)} }, group: { model: ${JSON.stringify(G.group)} } }; el.show = ${JSON.stringify(show)}; return 0`);
+    await until('document.getElementById("a").shadowRoot?.querySelector(".iso-play-stage svg[data-block] .st-b1")', 'the block drawn');
+    assert.equal((await fetched()).filter(f => f === '/isometric-block.js').length, 1, 'fetched once');
+    assert.deepEqual(await ev('return __t.errors'), []);
+  }, '1100,900', { html, csp: "default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'", files: { 'isometric-stack.js': readFileSync(join(dir, 'isometric-stack.js')), 'isometric-block.js': readFileSync(join(dir, 'isometric-block.js')), 't.js': t } });
 });

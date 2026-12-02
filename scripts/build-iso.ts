@@ -82,7 +82,11 @@ export async function buildIso(out = join(ROOT, 'dist-iso'), registry: Registry 
 export const PLAYER_FILE = 'isometric-diagram.js';
 export const STACK_FILE = 'isometric-stack.js';
 const STACK_SRC = join(ROOT, 'src/player/isometric-stack.ts');
-export async function playerIso(out: string): Promise<IsoBuild & { stack: IsoBuild }> {
+/** (0.49.0) the stack part's block part, a third file beside them, isometric-block.js (BLOCK_FILE), which the stack part imports
+ *  the first time a show's building is a block */
+export const BLOCK_FILE = 'isometric-block.js';
+const BLOCK_SRC = join(ROOT, 'src/player/isometric-block.ts');
+export async function playerIso(out: string): Promise<IsoBuild & { stack: IsoBuild; block: IsoBuild }> {
   const r = await build({
     entryPoints: [join(ROOT, 'src/player/isometric-diagram.ts')], absWorkingDir: ROOT, bundle: true, format: 'esm', target: 'es2022', platform: 'browser', minify: true, write: false,
     outfile: join(out, PLAYER_FILE), metafile: true, logLevel: 'error', legalComments: 'none', loader: { '.yaml': 'text' }, plugins: [precompiledFor(['../src/iso-systems/schema.json']), {
@@ -93,7 +97,7 @@ export async function playerIso(out: string): Promise<IsoBuild & { stack: IsoBui
   const js = r.outputFiles[0].contents, unsafe = INLINE_UNSAFE.exec(Buffer.from(js).toString('utf8'));
   if (unsafe) throw new Error(`${PLAYER_FILE} holds "${unsafe[0]}" at ${unsafe.index}: not safe to inline in an HTML page`);
   writeFileSync(join(out, PLAYER_FILE), js);
-  return { file: PLAYER_FILE, bytes: js.length, gzip: gzipSync(js, { level: 9 }).length, metafile: r.metafile, stack: await stackIso(out) };
+  return { file: PLAYER_FILE, bytes: js.length, gzip: gzipSync(js, { level: 9 }).length, metafile: r.metafile, stack: await stackIso(out), block: await blockIso(out) };
 }
 /** (0.45.0) isometric-stack.js: the element's stack part (src/player/isometric-stack.ts). The compiler (and the kernel's iso) it draws with is the
  *  element's own, given on loading (stack-engine.ts's provide): a module in the compiler's place calls it, so the engine and a
@@ -107,12 +111,39 @@ export async function stackIso(out: string): Promise<IsoBuild> {
         p.onResolve({ filter: /(compile|kernel|stack-engine)\.ts$/ }, a => { const f = resolve(a.resolveDir, a.path); return f === COMPILER || f === KERNEL || f === ENGINE ? { path: 'engine', namespace: 'given-engine' } : undefined; });
         p.onLoad({ filter: /.*/, namespace: 'given-engine' }, () => ({ loader: 'js', contents: 'let given; export const provide = e => { given = e; }; export const compile = (...a) => given.compile(...a); export const iso = (...a) => given.iso(...a);' }));
       },
+    }, {
+      // (0.49.0) its block part: the file beside it, by a path relative to this script's own URL
+      name: 'block-part', setup(p) { p.onResolve({ filter: /isometric-block\.ts$/ }, a => (resolve(a.resolveDir, a.path) === BLOCK_SRC ? { path: `./${BLOCK_FILE}`, external: true } : undefined)); },
     }],
   });
   const js = r.outputFiles[0].contents, unsafe = INLINE_UNSAFE.exec(Buffer.from(js).toString('utf8'));
   if (unsafe) throw new Error(`${STACK_FILE} holds "${unsafe[0]}" at ${unsafe.index}: not safe to inline in an HTML page`);
   writeFileSync(join(out, STACK_FILE), js);
   return { file: STACK_FILE, bytes: js.length, gzip: gzipSync(js, { level: 9 }).length, metafile: r.metafile };
+}
+
+/** (0.49.0) isometric-block.js: the stack part's block part (src/player/isometric-block.ts). Every module of the stack's it draws with
+ *  (the compiler, the kernel's iso, the stack's layout, paint, poses, model and render) is the stack part's own, given on loading
+ *  (block-engine.ts's provide): a module in each one's place takes its exports from what was given, so nothing is bundled twice */
+const GIVEN_TO_BLOCK = ['src/iso-systems/compile.ts', 'src/iso-core/kernel.ts', ...['model', 'layout', 'paint', 'pose', 'render', 'agent', 'links', 'agent-marks'].map(f => `src/iso-systems/stack/${f}.ts`)].map(f => join(ROOT, f));
+export async function blockIso(out: string): Promise<IsoBuild> {
+  const ENGINE = join(ROOT, 'src/player/block-engine.ts');
+  const namesOf = (f: string) => [...new Set([...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:const|let|function|class) ([A-Za-z_$][\w$]*)/gm)].map(m => m[1]))];
+  const r = await build({
+    entryPoints: [BLOCK_SRC], absWorkingDir: ROOT, bundle: true, format: 'esm', target: 'es2022', platform: 'browser', minify: true, write: false,
+    outfile: join(out, BLOCK_FILE), metafile: true, logLevel: 'error', legalComments: 'none', plugins: [{
+      name: 'given-stack', setup(p) {
+        p.onResolve({ filter: /\.ts$/ }, a => { const f = resolve(a.resolveDir, a.path); return f === ENGINE ? { path: 'registry', namespace: 'given-stack' } : GIVEN_TO_BLOCK.includes(f) ? { path: f, namespace: 'given-stack' } : undefined; });
+        p.onLoad({ filter: /.*/, namespace: 'given-stack' }, a => (a.path === 'registry'
+          ? { loader: 'js', contents: 'let got; const fns = []; export const on = f => { if (got) f(got); else fns.push(f); }; export const provide = g => { got = g; fns.splice(0).forEach(f => f(g)); };' }
+          : (() => { const n = namesOf(a.path); return { loader: 'js', resolveDir: ROOT, contents: `import { on } from ${JSON.stringify(ENGINE)}; export let ${n.join(', ')}; on(g => { ${n.map(x => `${x} = g.${x};`).join(' ')} });` }; })()));
+      },
+    }],
+  });
+  const js = r.outputFiles[0].contents, unsafe = INLINE_UNSAFE.exec(Buffer.from(js).toString('utf8'));
+  if (unsafe) throw new Error(`${BLOCK_FILE} holds "${unsafe[0]}" at ${unsafe.index}: not safe to inline in an HTML page`);
+  writeFileSync(join(out, BLOCK_FILE), js);
+  return { file: BLOCK_FILE, bytes: js.length, gzip: gzipSync(js, { level: 9 }).length, metafile: r.metafile };
 }
 
 /** (0.17.0) iso-remotion.js: the drawing as Remotion components (src/remotion, an app on L0–L2 and the systems pack). React and Remotion are
@@ -141,7 +172,7 @@ export const ASSETS: Record<string, string | string[]> = {
 };
 export const PACKAGE = '@johnoscott/isometric-engine';
 /** what the package holds (its package.json "files"): the bundles, their declarations, the assets, the notices */
-export const PACKAGE_FILES = ['LICENSE', 'iso-render.js', 'iso-render.d.ts', 'iso-editor.js', 'iso-editor.d.ts', 'iso-systems.js', 'iso-systems.d.ts', 'isometric-diagram.js', 'isometric-stack.js', 'iso-remotion.js', 'types/', 'assets/', 'LICENSES/', 'README.md', 'EDITOR-GUIDE.md', 'src/', 'js/'];
+export const PACKAGE_FILES = ['LICENSE', 'iso-render.js', 'iso-render.d.ts', 'iso-editor.js', 'iso-editor.d.ts', 'iso-systems.js', 'iso-systems.d.ts', 'isometric-diagram.js', 'isometric-stack.js', 'isometric-block.js', 'iso-remotion.js', 'types/', 'assets/', 'LICENSES/', 'README.md', 'EDITOR-GUIDE.md', 'src/', 'js/'];
 /** the third-party code the bundles carry, and its licence (MIT and ISC want their notice kept with the code) */
 const NOTICES: Record<string, string> = {
   'LICENSES/yaml.txt': 'LICENSES/yaml.txt', 'LICENSES/lucide-static.txt': 'LICENSES/lucide-static.txt',
@@ -252,7 +283,7 @@ function packageIso(out: string, registry: Registry) {
       './transport': { types: './types/iso-viewer/transport.d.ts', source: './src/iso-viewer/transport.ts', default: './js/iso-viewer/transport.js' },
       // 0.36.0: stack/1, a stack of floors from a host's plain model (the module and what it needs, as /motion)
       './stack': { types: './types/iso-systems/stack/index.d.ts', source: './src/iso-systems/stack/index.ts', default: './js/iso-systems/stack/index.js' },
-      './player': { types: './types/player/isometric-diagram.d.ts', default: `./${PLAYER_FILE}` }, [`./${PLAYER_FILE}`]: `./${PLAYER_FILE}`, [`./${STACK_FILE}`]: `./${STACK_FILE}`,
+      './player': { types: './types/player/isometric-diagram.d.ts', default: `./${PLAYER_FILE}` }, [`./${PLAYER_FILE}`]: `./${PLAYER_FILE}`, [`./${STACK_FILE}`]: `./${STACK_FILE}`, [`./${BLOCK_FILE}`]: `./${BLOCK_FILE}`,
       // 0.17.0: the drawing in a Remotion video; react and remotion are the host's own
       './remotion': { types: './types/remotion/entry.d.ts', default: `./${REMOTION_FILE}` }, ...moduleExports(), './assets/*': './assets/*', './package.json': './package.json' },
     // 0.17.0: /remotion's two, optional, in the npmjs build only (npmjs keeps peerDependenciesMeta, GitHub Packages drops it, and they would

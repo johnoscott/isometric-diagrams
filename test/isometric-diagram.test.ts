@@ -1122,3 +1122,70 @@ test('a building in a show, stepped (0.48.0): next moves to it staged (floors fi
     return { team: !!svg().querySelector('.g-blocks > [data-agent="team--builder"]'), moving: [...svg().querySelectorAll('.g-blocks > *')].filter(e => finite(e).length).length };`);
   assert.deepEqual(scrub, { team: true, moving: 0 }, 'a scrub cuts');
 }));
+
+test('agents for a host\'s own UI (0.49.0): agententer and agentleave with the agent\'s box and its screen\'s corner; el.agentBox; el.turnAgent turns it and back; the hand only while a host listens for select', opts, page(`<isometric-diagram mode="light" opening="all" open></isometric-diagram>`, async d => {
+  await d.ev(`${S42} window.__ev = []; el.addEventListener('agententer', e => __ev.push(['enter', e.detail])); el.addEventListener('agentleave', e => __ev.push(['leave', e.detail]));
+    el.objects = ${JSON.stringify(SPLIT.base.objects)}; el.stack = ${JSON.stringify(SPLIT.base.model)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg [data-agent="town--builder"]')`, 'drawn');
+  const seen = await d.ev<{ enter: string; via: string; box: boolean; corner: boolean; plane: number[]; same: boolean; byObject: string; left: string; none: boolean; eyes: boolean }>(`${S42} await tick(400);
+    const g = () => svg().querySelector('.g-blocks > [data-agent="town--builder"]');
+    // (its box as the pointer reaches it: the turn that follows changes it)
+    const ab = g().getBoundingClientRect(), s = g().querySelector('[data-part="screen"]').getBoundingClientRect();
+    g().dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true })); await tick(50);
+    const [kind, det] = __ev[0];
+    const box = Math.abs(det.rect.x - ab.x) <= 1 && Math.abs(det.rect.y - ab.y) <= 1 && Math.abs(det.rect.width - ab.width) <= 1 && Math.abs(det.rect.height - ab.height) <= 1;
+    const corner = Math.abs(det.screen.corner[0] - s.right) <= 1 && det.screen.corner[1] >= s.top - 1 && det.screen.corner[1] <= s.bottom + 1;
+    const again = el.agentBox('town--builder'), byObject = el.agentBox('town/builder')?.modelId;   // (now: turned, so the same agent, its box near)
+    el.dispatchEvent(new PointerEvent('pointerleave')); await tick(50);
+    return { enter: kind, via: det.via, box, corner, plane: det.screen.plane.map(v => +v.toFixed(3)), same: again.modelId === det.modelId && Math.abs(again.rect.x - det.rect.x) <= 40, byObject, left: __ev[1]?.[0], none: el.agentBox('nobody') === undefined, eyes: typeof det.eyes === 'string' && typeof det.chat === 'string' };`);
+  assert.deepEqual(seen, { enter: 'enter', via: 'pointer', box: true, corner: true, plane: [0.866, 0.5], same: true, byObject: 'town--builder', left: 'leave', none: true, eyes: true });
+  const turned = await d.ev<{ turned: boolean; back: boolean }>(`${S42} await tick(1600); const g = () => svg().querySelector('.g-blocks > [data-agent="town--builder"]'), was = g().innerHTML;
+    el.turnAgent('town/builder', true); await tick(900); const turned = g().innerHTML !== was;
+    el.turnAgent('town/builder', false); await tick(900); return { turned, back: g().innerHTML === was };`);
+  assert.deepEqual(turned, { turned: true, back: true }, 'turned to the viewer and back');
+  const hand = await d.ev<string[]>(`${S42} const g = () => svg().querySelector('.g-blocks > [data-agent="town--builder"]'), c = () => getComputedStyle(g()).cursor, floor = () => getComputedStyle(svg().querySelector('[data-floor]')).cursor;
+    const out = [c(), floor()]; const l = () => {}; el.addEventListener('select', l); out.push(c()); el.removeEventListener('select', l); out.push(c()); return out;`);
+  assert.deepEqual(hand, ['auto', 'pointer', 'pointer', 'auto'], 'the hand on an agent only while a host listens; on a floor always');
+}));
+
+test('a show inline (0.49.0): the element\'s script holds a show bundle ({ stack, objects, buildings, show }), played with no script of the page\'s own', opts, async () => {
+  const bundleYaml = (await import('yaml')).stringify({ stack: SPLIT.base.model, objects: SPLIT.base.objects, buildings: { split: { model: SPLIT.split.model, objects: SPLIT.split.objects, as: SPLIT.as } }, show: { show: 1, timeline: [{ say: 'the town', opening: 'all', open: true, hold: '2s' }, { say: 'a floor of its own', building: 'split', hold: '3s' }] } });
+  await page(`<isometric-diagram mode="light" controls><script type="text/yaml">\n${bundleYaml}</script></isometric-diagram>`, async d => {
+    await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg [data-agent="town--builder"]')`, 'the inline show drawn');
+    const seen = await d.ev<{ beats: number; split: boolean }>(`${S42} const beats = el.transport.timeline.beats.length; el.seek(2); await tick(3200); return { beats, split: !!svg().querySelector('.g-blocks > [data-agent="team--builder"]') };`);
+    assert.deepEqual(seen, { beats: 2, split: true });
+  })();
+});
+
+test('role words (0.49.0): the host\'s words on the platforms\' edges show where they reach their readable size (10 px a member\'s, 11 a lead\'s) and are left off where they don\'t; the lead faces its team', opts, page(`<isometric-diagram mode="light" opening="all" open></isometric-diagram>`, async d => {
+  const m = structuredClone(SPLIT.base.model) as Record<string, any>; m.words.roles = { member: 'worker', manager: 'manager', groupManager: 'group manager' };
+  await d.ev(`${S42} el.style.width = '1600px'; el.style.height = '1400px'; el.objects = ${JSON.stringify(SPLIT.base.objects)}; el.stack = ${JSON.stringify(m)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg .st-role')`, 'drawn');
+  const seen = (`const words = [...svg().querySelectorAll('.st-role')], k = (() => { const c = svg().getScreenCTM(); return Math.hypot(c.a, c.b); })();
+    return words.map(g => ({ shown: g.style.display !== 'none', px: parseFloat(g.querySelector('text').getAttribute('font-size')) * k, min: +g.getAttribute('data-min') }));`);
+  const big = await d.ev<{ shown: boolean; px: number; min: number }[]>(`${S42} await tick(800); ${seen}`);
+  assert.ok(big.length >= 4 && big.every(w => w.shown === w.px >= w.min - 0.01), 'shown exactly where readable (large)');
+  const small = await d.ev<{ shown: boolean; px: number; min: number }[]>(`${S42} el.style.width = '420px'; el.style.height = '320px'; await tick(800); ${seen}`);
+  assert.ok(small.every(w => w.shown === w.px >= w.min - 0.01) && small.some(w => !w.shown), 'left off where they can\'t reach their size (small)');
+}));
+
+const GROUP = await (async () => (await import('./fixtures/stack/group.ts')).twoBecomeOne())();
+test('a block in a show (0.49.0): two workspaces, each its own building, become a group: their floors move from their buildings into one stack, the roof and its manager come down onto it; back, they part again', opts, page(`<isometric-diagram mode="light" controls></isometric-diagram>`, async d => {
+  const show = { show: 1, timeline: [{ say: 'two workspaces', building: 'apart', hold: '2s' }, { say: 'a group', building: 'group', hold: '4s' }] };
+  await d.ev(`${S42} el.stack = ${JSON.stringify(GROUP.group)}; el.buildings = { apart: { block: ${JSON.stringify(GROUP.apart)} }, group: { model: ${JSON.stringify(GROUP.group)} } }; el.show = ${JSON.stringify(show)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg[data-block] .st-b1')`, 'the two buildings drawn');
+  const apart = await d.ev<{ buildings: number; agents: string[] }>(`${S42} await tick(300); return { buildings: svg().querySelectorAll('.st-b').length, agents: [...svg().querySelectorAll('.st-b .st-agent')].map(g => g.getAttribute('data-agent')).sort() };`);
+  assert.equal(apart.buildings, 2, 'apart: two buildings');
+  assert.ok(apart.agents.includes('engine--lead') && apart.agents.includes('town--mayor'), 'each with its manager and workers');
+  const moving = `const finite = e => e.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity && a.playState !== 'finished');`;
+  const fwd = await d.ev<{ calm: boolean; block: boolean; roof: boolean; moving: boolean; settled: boolean; gm: boolean }>(`${S42} ${moving} el.transport.pause(); r.querySelector('.iso-play-next, [aria-label="Next"]').click(); await tick(500);
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, roof = !!svg().querySelector('.g-blocks > [data-agent="studio--gm"], .g-blocks > .st-agent');
+    const moving = [...svg().querySelectorAll('.g-blocks > *')].some(e => finite(e).length);
+    await tick(3000); const settled = ![...svg().querySelectorAll('.g-blocks > *')].some(e => finite(e).length);
+    return { calm, block: svg().hasAttribute('data-block'), roof, moving, settled, gm: !!svg().querySelector('.g-blocks > .st-agent[data-agent$="gm"]') };`);
+  assert.equal(fwd.block, false, 'a stack now');
+  assert.equal(fwd.gm, true, 'the group\'s manager on the roof');
+  if (!fwd.calm) assert.deepEqual([fwd.moving, fwd.settled], [true, true], 'moved, then settled');
+  const back = await d.ev<{ block: boolean; buildings: number }>(`${S42} el.transport.pause(); r.querySelector('.iso-play-back, [aria-label="Back"]').click(); await tick(3200); return { block: svg().hasAttribute('data-block'), buildings: svg().querySelectorAll('.st-b').length };`);
+  assert.deepEqual(back, { block: true, buildings: 2 }, 'back: apart again');
+}));

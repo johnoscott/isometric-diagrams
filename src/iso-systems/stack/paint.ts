@@ -76,8 +76,8 @@ export function agentGroup(m: StackModel, geo: StackGeometry, x: Member, k: numb
   const eyes = eyesOf(m, x.state);
   const screen = x.screen && x.screen !== 'quiet' ? x.screen : eyes === 'needs-you' ? 'asked' : 'quiet';
   const link = x.link ?? (eyes === 'stopped' || eyes === 'down' ? 'disconnected' : 'connected');
-  const p = agentParts({ shape: x.agent?.shape ?? 'sphere', ...(x.agent?.colour ? { colour: x.agent.colour } : {}), eyes, screen, link, ...(x.agent?.mark ? { mark: x.agent.mark } : {}) }, m.agents, theme, `ag-${esc(x.id)}`, yaw);
-  return `<g class="st-f${k} st-agent${cls ? ' ' + cls : ''}" data-agent="${esc(x.id)}" data-item="${esc(x.id)}" data-eyes="${eyes}" data-screen="${screen}" data-link="${link}" role="img" tabindex="0" aria-label="${esc(x.name)}"><g${inner ? ` class="${inner}"` : ''} transform="translate(${o[0].toFixed(1)} ${o[1].toFixed(1)})">${p.screen}${p.floor}${p.agent}</g></g>`;
+  const p = agentParts({ shape: x.agent?.shape ?? 'sphere', ...(x.agent?.colour ? { colour: x.agent.colour } : {}), eyes, screen, link, ...(x.agent?.mark ? { mark: x.agent.mark } : {}), ...(a.rank ? { lead: true } : {}) }, m.agents, theme, `ag-${esc(x.id)}`, yaw);
+  return `<g class="st-f${k} st-agent${cls ? ' ' + cls : ''}" data-agent="${esc(x.id)}" data-item="${esc(x.id)}" data-eyes="${eyes}" data-screen="${screen}" data-link="${link}" role="img" tabindex="0" aria-label="${esc(x.name)}"><g${inner ? ` class="${inner}"` : ''} transform="translate(${o[0].toFixed(1)} ${o[1].toFixed(1)})">${p.screen}${p.floor}${p.agent}${p.over}</g></g>`;
 }
 /** every member of a model, by id */
 export const membersOf = (m: StackModel): Map<string, Member> => new Map([...m.floors.flatMap(f => [f.manager, ...(f.members ?? [])]), ...(m.roof?.members ?? [])].filter((x): x is Member => !!x).map(x => [x.id, x]));
@@ -100,6 +100,10 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
   const late = new Map<number, { depth: number; text: string }[]>();
   const depthOf = (id: string, k: number) => { const a = geo.avatars[id], u = (o.orderFor ?? (o.pose || closedPose(geo)))[k]?.u ?? 0; return a.at[0] + a.at[1] + u; };
   const slab: Record<number, { lft: string; rgt: string; top?: string; ink: string }> = {};
+  // (0.49.0) each floor's colour, read first: a lead's platform takes it (its accent)
+  const accent: Record<number, string> = {};
+  for (const g of groups) { const k = floorOf(g.id); if (floors.includes(g.id)) { const l = /class="lft" fill="([^"]+)"/.exec(g.text); if (l) accent[k] = l[1]; } }
+  const accentOf = (k: number) => accent[k] ?? accent[0] ?? Object.values(accent)[0] ?? '#3970d0';
   for (const g of groups) {
     const k = floorOf(g.id);
     if (floors.includes(g.id)) { const l = /class="lft" fill="([^"]+)" stroke="([^"]+)"/.exec(g.text), r = /class="rgt" fill="([^"]+)"/.exec(g.text), t = /class="top" fill="([^"]+)"/.exec(g.text); if (l && r) slab[k] = { lft: l[1], rgt: r[1], ...(t ? { top: t[1] } : {}), ink: l[2] }; }
@@ -115,6 +119,9 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
       if (copy) (late.get(L) ?? late.set(L, []).get(L)!).push({ depth: depthOf(g.id, k), text: agentGroup(m, geo, ag, k, theme, undefined, 'st-late', `st-agl${i}`).replace(/ data-agent="/, ' data-late="').replace(/ data-item="[^"]*"/, '').replace(/ role="img" tabindex="0" aria-label="[^"]*"/, ' aria-hidden="true"') });
       const list = bucket.get(k) ?? bucket.set(k, []).get(k)!; list.push(text); continue;
     }
+    // (0.49.0) an agent's platform: a lead's in its floor's accent (deeper for the stack's own manager), a rim if asked; the role
+    // word on its right edge, the host's
+    if (geo.agents && g.id.endsWith('-plinth') && Object.hasOwn(geo.avatars, g.id.slice(0, -7))) text = platform(text, g.id.slice(0, -7), k);
     // a ring under each member's avatar, just after its plinth (it lies on the plinth's top)
     const av = g.id.endsWith('-plinth') && !geo.agents ? geo.avatars[g.id.slice(0, -7)] : undefined;
     if (av) {
@@ -124,6 +131,22 @@ export function paintStack(svg: string, m: StackModel, geo: StackGeometry, o: Pa
     const list = bucket.get(k) ?? bucket.set(k, []).get(k)!;
     // the plate first, then its lettering, then what stands on it (in the engine's order)
     if (floors.includes(g.id)) list.unshift(text, lettering(k)); else list.push(text);
+  }
+  function platform(text: string, id: string, k: number): string {
+    const a = geo.avatars[id], rank = a.rank ?? 0, h = a.height ?? 0.7;
+    if (rank) {
+      const base = rank === 2 ? shadeHex(accentOf(Math.max(0, k - 1)), -0.3) : accentOf(k), edge = shadeHex(base, -0.45);
+      text = text.replace(/class="lft" fill="[^"]+" stroke="[^"]+"/, `class="lft" fill="${shadeHex(base, -0.16)}" stroke="${edge}"`).replace(/class="rgt" fill="[^"]+" stroke="[^"]+"/, `class="rgt" fill="${shadeHex(base, -0.3)}" stroke="${edge}"`).replace(/class="top" fill="[^"]+" stroke="[^"]+"/, `class="top" fill="${base}" stroke="${edge}"`);
+      if (m.agents?.leadRim) { const t = /<polygon points="([^"]+)" class="top"/.exec(text); if (t) text = text.replace(/(class="top"[^>]*\/>)/, `$1<polygon data-part="rim" points="${t[1]}" fill="none" stroke="${shadeHex(base, -0.42)}" stroke-width="2.6" stroke-linejoin="round"/>`); }
+    }
+    const word = m.words.roles?.[rank === 2 ? 'groupManager' : rank === 1 ? 'manager' : 'member'];
+    if (!word) return text;
+    // on the right edge (the face at x + 3.6, from its front corner back), fitted to the face; shown only where it reaches its
+    // readable size on screen (stack-live sets that: 10 px a member's, 11 a lead's)
+    const [x, y, top] = a.plinth, hpx = h * S, len = (3.2 - 0.5) * S, want = hpx * (rank ? 0.62 : 0.55), size = Math.min(want, len / (0.6 * word.length));
+    const rgt = /class="rgt" fill="([^"]+)"/.exec(text)?.[1] ?? '#a9afbd', ink = inkOn(rgt, LETTER_INKS), [tx, ty] = iso(x + 3.6, y + 3.2 - 0.25, top);
+    const t = `<g class="st-role" data-role-word="${rank}" data-min="${rank ? 11 : 10}"><text transform="matrix(${C.toFixed(4)} -0.5 0 1 ${tx.toFixed(1)} ${ty.toFixed(1)})" y="${((hpx + size * 0.7) / 2).toFixed(1)}" font-size="${size.toFixed(1)}px" font-weight="${[500, 800, 900][rank]}" letter-spacing="${rank ? 0.6 : 0.3}" fill="${ink}"${rank ? '' : ' fill-opacity=".62"'} font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif">${esc(word)}</text></g>`;
+    return text.replace(/<\/g><\/g>$/, `${t}</g></g>`);
   }
   function lettering(k: number): string {
     if (k === ROOF) return '';
@@ -196,6 +219,11 @@ function glyph(g: string, x: number, y: number): string {
   }
 }
 /** (0.41.0) an sRGB colour (#rrggbb, rgb(), hsl()) as [r, g, b] from 0 to 1; undefined for anything else */
+/** (0.49.0) a colour lighter (k > 0) or darker (k < 0) */
+function shadeHex(c: string, k: number): string {
+  const v = rgbOf(c); if (!v) return c;
+  return '#' + v.map(x => x * 255).map(x => Math.round(Math.max(0, Math.min(255, k > 0 ? x + (255 - x) * k : x * (1 + k)))).toString(16).padStart(2, '0')).join('');   // (rgbOf gives 0 to 1)
+}
 export function rgbOf(c: string): [number, number, number] | undefined {
   const h = /^#([0-9a-f]{6})$/i.exec(c.trim());
   if (h) { const n = parseInt(h[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }

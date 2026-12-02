@@ -2,6 +2,17 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.49.0 — two workspaces become a group; role and rank; agents for a host's own UI
+
+- A show's building may be a block (`{ block }`): separate buildings become one stack (their floors stack, the roof and its
+  manager come down), and back. Drawn by a third file, `isometric-block.js`, loaded only for such a show; vendor all three.
+- Role and rank: a floor's manager in the middle of its back side facing its team, the members in rows at their screens;
+  platforms 0.7 high (up from 0.35); a manager's platform in its floor's accent, the stack's own manager's higher and deeper;
+  `agents.leadRim`, `agents.leadScreen`; role words from `words.roles`, shown where readable; a lead's boom reversed.
+- `agententer` / `agentleave`, `el.agentBox(id)`, `el.turnAgent(id, toward)`; the hand while a host listens for `select`.
+- A show inline: a show bundle in the element's script.
+- Sizes: `isometric-stack.js` about 77 KB (about 5 KB over the release's size note; a trim planned for 0.50.0), `isometric-block.js` 9 KB.
+
 ## 0.48.0 — words clear of the lettering; a staged move; back and forward animate a step
 
 - A stack's words move clear of the floors' lettering; an empty desk's words stay on their floor.

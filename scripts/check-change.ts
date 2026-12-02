@@ -26,6 +26,9 @@ export const TOUCHES: [RegExp, string[]][] = [
   // the foundation: layout, drawing and reading are there, and a narrow guess misses what stands on it
   [/^src\/(iso-core|iso-objects)\//, ['*']],
   [/^src\/iso-systems\//, ['motion', 'player', 'page-player', 'isometric-diagram', 'render', 'grid-assemble', 'focus', 'ants-chrome', 'timeline-chrome', 'boxes', 'dual-view']],
+  // (0.49.0) a stack's geometry, drawing or live parts: the stack's own Chrome tests too (a floor's slide was a constant there)
+  [/^src\/(iso-systems\/stack\/|player\/(stack-|isometric-(stack|block)))/, ['stack-chrome', 'stack-links', 'isometric-diagram', 'dist-iso']],
+  [/^test\/adapters\/stack-page/, ['stack-chrome']],
   [/^src\/iso-viewer\/(page|player|bundle|transport|play|dom)/, ['player', 'page-player', 'isometric-diagram', 'render', 'grid-assemble', 'focus']],
   [/^src\/remotion\//, ['frames', 'remotion', 'remotion-mapping']],
   [/^src\/player\//, ['player', 'isometric-diagram', 'dist-iso']],

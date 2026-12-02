@@ -7,7 +7,7 @@ import { renderStackSvg, poseFor, stackDocument } from '../iso-systems/stack/ren
 import { applyPose, followAgents, keyed } from '../iso-systems/stack/mount.ts';
 import { agentGroup, membersOf } from '../iso-systems/stack/paint.ts';
 import { eyesOf, type StackModel } from '../iso-systems/stack/model.ts';
-import { AGENT_YAW, agentFacing } from '../iso-systems/stack/agent.ts';
+import { AGENT_YAW, restYaw } from '../iso-systems/stack/agent.ts';
 import { linkPaths } from '../iso-systems/stack/links.ts';
 import type { StackGeometry } from '../iso-systems/stack/layout.ts';
 import { poseValues, type Pose, type StackMode } from '../iso-systems/stack/pose.ts';
@@ -147,7 +147,7 @@ export function turnAgent(root: Element, shown: StackShown, id: string, toward: 
   const g = root.querySelector(`.st-agent[data-agent="${CSS.escape(id)}"]`);
   if (!x || !a || !g || !shown.geo.agents) return;
   const was = turning.get(g); if (was && was.toward === toward) return;
-  const rest = AGENT_YAW[agentFacing(eyesOf(shown.model, x.state), shown.model.agents)];
+  const rest = restYaw(eyesOf(shown.model, x.state), shown.model.agents, !!a.rank);   // (0.49.0: a lead's rest is facing its team)
   if (!was && rest === AGENT_YAW.toward) return;   // (it faces the viewer already)
   const to = toward ? AGENT_YAW.toward : rest, from = was?.yaw ?? (toward ? rest : AGENT_YAW.toward);
   if (was) cancelAnimationFrame(was.raf);
@@ -191,8 +191,12 @@ export function fitLabels(root: Element): void {
     const t = (move + grow).trim();
     if ((it.g.getAttribute('transform') ?? '') !== t) { if (t) it.g.setAttribute('transform', t); else it.g.removeAttribute('transform'); }
   };
-  // (0.48.0) the floors' lettering is placed first: nothing moves it, and a label that meets it gives way
-  const placed: DOMRect[] = Array.from(root.querySelectorAll('[data-lettering] text')).map(t => t.getBoundingClientRect()).filter(r => r.width > 0);
+  // (0.49.0) the role words on the platforms' edges: shown only where they reach their readable size on screen (data-min, px)
+  const roles = Array.from(root.querySelectorAll<SVGGElement>('.st-role'));
+  for (const g of roles) { const t = g.querySelector('text'), fs = parseFloat(t?.getAttribute('font-size') ?? '') || 0, ok = fs * k >= (parseFloat(g.getAttribute('data-min') ?? '') || 10) - 0.01; if (g.style.display !== (ok ? '' : 'none')) g.style.display = ok ? '' : 'none'; }
+  // (0.48.0) the floors' lettering is placed first: nothing moves it, and a label that meets it gives way; (0.49.0) so are the role
+  // words that show
+  const placed: DOMRect[] = Array.from(root.querySelectorAll('[data-lettering] text, .st-role text')).map(t => t.getBoundingClientRect()).filter(r => r.width > 0);
   // the front ones (lower on screen) first, the agents' names and an empty desk's words before the others (a resource's label
   // gives way, a name stays over its agent); any that meets one placed is moved up, clear of it
   const first = (it: (typeof items)[number]) => { const id = it.g.getAttribute('data-id'); return id && (id.endsWith('-desk') || root.querySelector(`[data-agent="${CSS.escape(id)}"]`)) ? 0 : 1; };
@@ -206,7 +210,7 @@ export function fitLabels(root: Element): void {
   const shown = items.filter(it => it.seen).map(it => { put(it, 0); const dx = along(it); if (dx) put(it, 0, dx); return { it, dx, r: it.g.getBoundingClientRect(), a: first(it) }; }).sort((p, q) => p.a - q.a || q.r.bottom - p.r.bottom);
   for (const { it, dx } of shown) {
     let dy = 0, r = it.g.getBoundingClientRect();
-    for (let n = 0; n < 6; n++) {
+    for (let n = 0; n < 12; n++) {   // ((0.49.0) twelve: deeper floors, more to clear at a small fit)
       const hit = placed.find(p => r.left < p.right - 1 && r.right > p.left + 1 && r.top < p.bottom - 1 && r.bottom > p.top + 1); if (!hit) break;
       dy -= (r.bottom - hit.top + 2) / k; put(it, dy, dx); r = it.g.getBoundingClientRect();
     }

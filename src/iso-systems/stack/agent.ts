@@ -23,7 +23,9 @@ export const AGENT_FOOT: [number, number] = [1.8, 1.7];
 const SCREEN = { x: 0.1, y: 0.2, w: 3.4, h: 2.0, z: 0.04 };
 const RC = 34, RS = RC * 1.2247;   // the body's radius (px) and its outline's on the page
 /** yaw (degrees) for each facing; an agent that needs a person, or is down, faces the viewer */
-export const AGENT_YAW = { toward: 0, turned: -30, away: -135 } as const;
+/** (0.49.0) away: squarely at its screen (the screen along the plinth's back edge), so a floor's members all face one way; and
+ *  a lead (a floor's manager, the stack's own) faces its team, toward the front */
+export const AGENT_YAW = { toward: 0, turned: -30, away: -118, team: 62 } as const;
 const ATTEND: readonly Eyes[] = ['needs-you', 'down'];
 export const AGENT_DEFAULTS = { facing: 'away', mark: 'floor', headset: 'normal', band: 1, working: 'screen', size: 1.25, float: 1.25 } as const;
 const A_FACE = 28 * D2R;   // the face's angle round the axis when facing the viewer
@@ -139,7 +141,8 @@ function face(b: Body, st: Eyes, yaw: number): string {
 
 // ---- the headset: a rigid part of the head (it turns with it). normal: band, a cup each side (the light on the near one), the
 // boom; boom: a small earpiece with the light, and the boom. band 0.2–1: the band slimmer and lower ----
-function headset(cx: number, cy: number, r: number, link: keyof typeof LINK_COLOUR, yaw: number, mode: 'normal' | 'boom', band: number, ink: Ink): { back: string; front: string } {
+// (0.49.0) side: the boom's, 1 (a member's) or -1 (a lead's, on the other side of its head)
+function headset(cx: number, cy: number, r: number, link: keyof typeof LINK_COLOUR, yaw: number, mode: 'normal' | 'boom', band: number, ink: Ink, side: 1 | -1 = 1): { back: string; front: string } {
   const af = A_FACE + yaw, e = [Math.cos(af + Math.PI / 2), Math.sin(af + Math.PI / 2)], fw = [Math.cos(af), Math.sin(af)], bw0 = Math.max(3, r * 0.2);
   const at = (x: number, y: number, z: number): [number, number] => { const q = isoP(x, y, z); return [cx + q[0], cy + q[1]]; }, vis = (x: number, y: number) => x + y >= 0;
   const back: string[] = [], fr: string[] = [], rb = r * 0.96, bw = bw0 * (0.3 + 0.7 * band), arch = r * (0.9 + 0.12 * band);
@@ -148,7 +151,7 @@ function headset(cx: number, cy: number, r: number, link: keyof typeof LINK_COLO
     const pts = Array.from({ length: 25 }, (_, i) => { const t = (i / 24) * Math.PI; return [e[0] * rb * Math.cos(t), e[1] * rb * Math.cos(t), arch * Math.sin(t) - r * 0.05] as [number, number, number]; });
     for (let i = 0; i < 24; i++) { const a = pts[i], b = pts[i + 1], [x1, y1] = at(...a), [x2, y2] = at(...b); (vis(a[0] + b[0], a[1] + b[1]) || a[2] > r * 0.75 ? fr : back).push(`<path d="M${f1(x1)} ${f1(y1)}L${f1(x2)} ${f1(y2)}" style="stroke:${HS}" stroke-width="${f2(bw)}" stroke-linecap="round"/>`); }
   }
-  for (const sgn of mode === 'boom' ? [1] : [1, -1]) {
+  for (const sgn of mode === 'boom' ? [side] : [1, -1]) {
     const ex = e[0] * rb * sgn, ey = e[1] * rb * sgn, near = vis(ex, ey), a = Math.atan2(ey, ex), [x, y] = at(ex, ey, -r * 0.05), t = tan(a);
     const mat = `translate(${f1(x)} ${f1(y)}) matrix(${(t[0] * 0.82).toFixed(3)} ${(t[1] * 0.82).toFixed(3)} 0 1 0 0)`;
     const cup = mode === 'boom'
@@ -157,7 +160,7 @@ function headset(cx: number, cy: number, r: number, link: keyof typeof LINK_COLO
     const lr = mode === 'boom' ? 0.8 : 1;
     const light = front(a) > 0.15 ? `<g data-part="light" data-link="${link}"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(Math.max(4.6, r * 0.22) * lr)}" fill="${LINK_COLOUR[link]}" opacity="${f2(0.3 * fade(a))}"/><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(Math.max(3, r * 0.13) * lr)}" fill="${LINK_COLOUR[link]}" stroke="#fff" stroke-width="1.2" opacity="${f2(fade(a))}"/></g>` : '';
     (near ? fr : back).push(cup + light);
-    if (sgn === 1) {
+    if (sgn === side) {
       const bp = Array.from({ length: 9 }, (_, i) => { const s2 = i / 8; return at(ex * (1 - 0.5 * s2) + fw[0] * r * 0.5 * s2, ey * (1 - 0.5 * s2) + fw[1] * r * 0.5 * s2, -r * 0.05 - r * 0.32 * s2); });
       const tip = [ex * 0.5 + fw[0] * r * 0.5, ey * 0.5 + fw[1] * r * 0.5];
       (vis(tip[0], tip[1]) ? fr : back).unshift(`<path d="M${bp.map(q => q.map(f1).join(' ')).join('L')}" fill="none" style="stroke:${HS}" stroke-width="${f2(Math.max(1.6, r * 0.075))}" stroke-linecap="round"/><circle cx="${f1(bp[8][0])}" cy="${f1(bp[8][1])}" r="${f2(Math.max(2.4, r * 0.1))}" style="fill:${HS2}"/>`);
@@ -185,17 +188,18 @@ export interface AgentLook {
   screen: keyof typeof CHAT_COLOUR;
   link: keyof typeof LINK_COLOUR;
   mark?: string;
+  /** (0.49.0) a lead (a floor's manager, the stack's own): it faces its team, its boom on the other side, its screen a lead's */
+  lead?: boolean;
 }
 /** One agent on its plinth, as SVG in the plinth's coordinates: { screen (its footing, panel, conversation and mark), floor
  *  (its shadow and the mark on the floor), agent (the body, eyes and headset, floating) }. yaw (degrees) overrides the facing
  *  (mid-turn). id: a prefix for the ids it defines (unique in the drawing). */
-export function agentParts(look: AgentLook, o: AgentsOptions | undefined, mode: 'light' | 'dark', id: string, yawDeg?: number): { screen: string; floor: string; agent: string } {
+export function agentParts(look: AgentLook, o: AgentsOptions | undefined, mode: 'light' | 'dark', id: string, yawDeg?: number): { screen: string; floor: string; agent: string; over: string } {
   const opt = { ...AGENT_DEFAULTS, ...(o ?? {}) }, ink = INKS[mode];
   let n = 0; const uid = (k: string) => `${id}-${k}${n++}`;
-  const facing = opt.facing !== 'toward' && ATTEND.includes(look.eyes) ? 'toward' : opt.facing;
-  const yaw = (yawDeg ?? AGENT_YAW[facing]) * D2R;
+  const yaw = (yawDeg ?? restYaw(look.eyes, o, look.lead)) * D2R;
   const b = body(look.shape, look.colour ?? ink.body, yaw, uid);
-  const hs = opt.headset === 'off' ? { back: '', front: '' } : headset(b.head[0], b.head[1], b.head[2], look.link, yaw, opt.headset, opt.band, ink);
+  const hs = opt.headset === 'off' ? { back: '', front: '' } : headset(b.head[0], b.head[1], b.head[2], look.link, yaw, opt.headset, opt.band, ink, look.lead ? -1 : 1);
   const [ax, ay] = AGENT_FOOT, foot = iso(ax, ay, 0), k = opt.size, lift = opt.float * S, up = lift / (2 * RC * k);
   // the contact shadow: smaller and fainter the higher it floats
   const sg = uid('sh'), sr = RS * k * Math.max(0.45, 0.95 - 0.35 * up), so = Math.max(0.3, 1 - 0.55 * up), SH = v('shadow', ink.shadow);
@@ -217,9 +221,49 @@ export function agentParts(look: AgentLook, o: AgentsOptions | undefined, mode: 
   }
   if (look.screen !== 'quiet') { const gx = SW * 0.84, gy = SHh * 0.3, kk = 0.032; c += `<circle cx="${f2(gx)}" cy="${f2(gy)}" r="${f2(11 * kk)}" style="fill:${BG}" opacity=".9"/>` + chatGlyph(look.screen, gx, gy, kk, BG); }
   if (opt.mark === 'screen' || opt.mark === 'both') c += `<g transform="translate(${SW - 0.42} ${SHh - 0.42})">${mk(0.6, uid('sm'))}</g>`;
+  if (look.lead) { const l = leadScreen(opt.leadScreen ?? 'curved-right', look, opt, uid, BG, FR, LN); return { screen: l.behind, floor: floorMark + shadow, agent, over: l.over }; }
   const screen = `<g data-part="screen" data-screen="${look.screen}"><polygon points="${P([x0, y0, zb], [x0 + SW, y0, zb], [x0 + SW, y0, 0], [x0, y0, 0])}" style="fill:${FR}"/><g transform="${m}">${c}</g></g>`;
-  return { screen, floor: floorMark + shadow, agent };
+  return { screen, floor: floorMark + shadow, agent, over: '' };
 }
+/** (0.49.0) a lead's screen. curved-right: a wide panel curved round its front-right, from its own point of view (a quarter turn
+ *  at 1.85 from its foot, in segments); curved-front: the same round its front; front: flat, squarely in front of it, between it
+ *  and its team. Each segment shows its face where it faces the viewer, else its back; what stands between the lead and the
+ *  viewer (in front of it) is drawn after the lead, its back see-through, so the lead always shows. Every screen state: the
+ *  working lines (each segment its own, scrolling), the conversation's glyph on the middle segment, the mark if asked */
+function leadScreen(kind: 'curved-right' | 'curved-front' | 'front', look: AgentLook, opt: { working: string }, uid: (k: string) => string, BG: string, FR: string, LN: string): { behind: string; over: string } {
+  const [fx, fy] = AGENT_FOOT, a0 = (AGENT_YAW.team * D2R) + A_FACE, zb = 0.04, behind: string[] = [], over: string[] = [];
+  type Seg = { a: number; cx: number; cy: number; w: number; h: number; dist: number; mid: boolean };
+  const segs: Seg[] = kind === 'front' ? [{ a: a0, cx: fx + Math.cos(a0) * 1.3, cy: fy + Math.sin(a0) * 1.3, w: 2.6, h: 1.3, dist: 1.3, mid: true }]
+    : (() => { const [from, to] = kind === 'curved-front' ? [-45, 45] : [12, 102], n = 8, step = (to - from) / n, R = 1.85, w = 2 * R * Math.sin((step / 2) * D2R) * 1.04;
+      return Array.from({ length: n }, (_, i) => { const a = a0 + (from + step * (i + 0.5)) * D2R; return { a, cx: fx + Math.cos(a) * R, cy: fy + Math.sin(a) * R, w, h: 1.45, dist: R, mid: i === Math.floor(n / 2) }; }); })();
+  segs.sort((p, q) => (p.cx + p.cy) - (q.cx + q.cy));
+  for (const g of segs) {
+    const d = [Math.cos(g.a), Math.sin(g.a)], u = [-d[1], d[0]], A: [number, number] = [g.cx - u[0] * g.w / 2, g.cy - u[1] * g.w / 2], B: [number, number] = [g.cx + u[0] * g.w / 2, g.cy + u[1] * g.w / 2];
+    const faces = -d[0] - d[1] > 0, front = d[0] + d[1] > 0;   // (its face, toward the lead, turned to the viewer; it stands in front of the lead)
+    const quad = P([A[0], A[1], zb], [B[0], B[1], zb], [B[0], B[1], zb + g.h], [A[0], A[1], zb + g.h]);
+    let svg: string;
+    // (a screen put in front of the lead, curved-front or front: its back see-through, so the lead shows through it)
+    if (!faces) svg = `<polygon points="${quad}" style="fill:${FR}"${front && kind !== 'curved-right' ? ' fill-opacity=".28" stroke-opacity=".7"' : ''} stroke="${FR}" stroke-width=".8"/>`;
+    else {
+      const [s0, s1] = [B, A], o0 = iso(s0[0], s0[1], zb + g.h), e = iso(s0[0] + (s1[0] - s0[0]) / g.w, s0[1] + (s1[1] - s0[1]) / g.w, zb + g.h);
+      const m = `matrix(${(e[0] - o0[0]).toFixed(3)} ${(e[1] - o0[1]).toFixed(3)} 0 ${S} ${f1(o0[0])} ${f1(o0[1])})`;
+      let c = `<rect x="0" y="0" width="${f2(g.w)}" height="${f2(g.h)}" style="fill:${BG};stroke:${FR}" stroke-width=".05"/>`;
+      if (look.eyes === 'working' && opt.working === 'screen') {
+        const LH = 0.2, rows = Math.ceil(g.h / LH) + 1, cl = uid('lsc'), len = (i: number) => 0.2 + (((i * 7919 + Math.round(g.a * 100)) % 13) / 13) * 0.6;
+        const lines = Array.from({ length: rows * 2 }, (_, i) => `<rect x=".08" y="${(0.12 + i * LH).toFixed(3)}" width="${f2(len(i % rows) * (g.w - 0.16))}" height=".07" rx=".03" style="fill:${LN}" opacity=".7"/>`).join('');
+        c += `<clipPath id="${cl}"><rect x=".03" y=".03" width="${f2(g.w - 0.06)}" height="${f2(g.h - 0.06)}"/></clipPath><g clip-path="url(#${cl})"><g class="st-scroll" style="--st-scroll:${(-rows * LH).toFixed(3)}px;animation-duration:${(rows * 0.9).toFixed(1)}s">${lines}</g></g>`;
+      }
+      if (g.mid && look.screen !== 'quiet') { const gx = g.w / 2, gy = g.h * 0.3, kk = 0.03; c += `<circle cx="${f2(gx)}" cy="${f2(gy)}" r="${f2(11 * kk)}" style="fill:${BG}" opacity=".9"/>` + chatGlyph(look.screen, gx, gy, kk, BG); }
+      svg = `<polygon points="${quad}" style="fill:${BG};stroke:${FR}" stroke-width="1.2"/><g transform="${m}">${c}</g>`;
+    }
+    (front ? over : behind).push(svg);
+  }
+  const wrap = (x: string[]) => (x.length ? `<g data-part="screen" data-screen="${look.screen}" data-lead-screen="${kind}">${x.join('')}</g>` : '');
+  return { behind: wrap(behind), over: wrap(over) };
+}
+/** (0.49.0) where an agent faces when not turned by hand (degrees): a lead its team; else its facing; the viewer if it needs a
+ *  person or is down */
+export const restYaw = (eyes: Eyes, o?: AgentsOptions, lead = false): number => (ATTEND.includes(eyes) && (o?.facing ?? AGENT_DEFAULTS.facing) !== 'toward' ? AGENT_YAW.toward : lead ? AGENT_YAW.team : AGENT_YAW[o?.facing ?? AGENT_DEFAULTS.facing]);
 /** where an agent faces when not turned by hand: its facing, or the viewer if it needs a person or is down */
 export const agentFacing = (eyes: Eyes, o?: AgentsOptions): keyof typeof AGENT_YAW => { const f = o?.facing ?? AGENT_DEFAULTS.facing; return f !== 'toward' && ATTEND.includes(eyes) ? 'toward' : f; };
 /** how tall an agent stands over its plinth's top (grid units): its float and its body, and the headset over it */

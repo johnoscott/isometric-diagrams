@@ -10,6 +10,11 @@ const read = (f: string) => readFileSync(new URL('../' + f, import.meta.url), 'u
 const THEME = read('themes/default.yaml');
 const MODEL = JSON.parse(read('test/fixtures/stack/neutral.stack.json')) as StackModel;
 const copy = (): StackModel => JSON.parse(JSON.stringify(MODEL));
+// (0.49.0) how far a floor comes out (D − headroom) and a station's height (a platform and its headroom), from the model's own
+// geometry: deeper floors with their rows, 0.7 platforms
+const { stackDocument: _sd } = await import('../src/iso-systems/stack/index.ts');
+const G0 = _sd(MODEL).geo, OUT = G0.D - (G0.H - G0.T), STATION = 0.7 + 1.4;
+const tr = (u: number, z = 0) => `translate(${(-u * Math.cos(Math.PI / 6) * 34).toFixed(1)}px,${(u * 0.5 * 34 - z * 34).toFixed(1)}px)`;
 const texts = (svg: string) => [...svg.matchAll(/<(?:text|tspan)\b[^>]*>([^<]+)</g)].map(m => m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')).filter(t => t.trim());
 
 test('the model\'s checks: a good one has none; each fault is said where it is', () => {
@@ -36,28 +41,29 @@ test('no words of its own: every word drawn is one of the model\'s', () => {
 test('closed, only the roof\'s names show; a floor out shows its own, moved just clear of the floor above (the pose\'s CSS)', () => {
   const closed = renderStackSvg(MODEL, { theme: THEME });
   for (const word of ['group manager', 'John', 'OUR GROUP · 3 WORKSPACES', '1 · DIAGRAMS', 'B · SERVICES AND SCHEDULES']) assert.ok(texts(closed).includes(word), word);
-  assert.ok(closed.includes('.st-lab2{opacity:0.000}') && closed.includes(`.st-lab${MODEL.floors.length}{opacity:1}`), 'closed: a floor\'s names hidden, the roof\'s shown');
+  assert.ok(closed.includes('.st-lab2{opacity:0.000;pointer-events:none}') && closed.includes(`.st-lab${MODEL.floors.length}{opacity:1;pointer-events:auto}`), 'closed: a floor\'s names hidden, the roof\'s shown');
   assert.ok(/data-item="h-editor" data-part="label"/.test(closed) && /<g class="st-f2"><g class="st-lab2" data-item="h-editor"/.test(closed), 'a floor\'s names are drawn, tagged with their floor');
   assert.equal((closed.match(/data-wall=/g) ?? []).length, MODEL.floors.length, 'every storey walled');
   const open = renderStackSvg(MODEL, { theme: THEME, open: 'diagrams' });
-  // D − (storey − slab) = 8 − 1.4 = 6.6 toward the viewer: (−6.6·cos30·34, 6.6·0.5·34); its walls sunk by the headroom (1.4·34)
-  for (const rule of ['.st-f2{transform:translate(-194.3px,112.2px)}', '.st-drop2{transform:translate(0px,47.6px)}', '.st-lab2{opacity:1.000}', '.st-slot2{opacity:1.000}', '.st-lab3{opacity:0.000}', '.st-f3{transform:translate(0.0px,0.0px)}'])
+  // D − (storey − slab) toward the viewer (OUT); its walls sunk by the headroom (1.4·34)
+  for (const rule of [`.st-f2{transform:${tr(OUT)}}`, '.st-drop2{transform:translate(0px,47.6px)}', '.st-lab2{opacity:1.000;pointer-events:auto}', '.st-slot2{opacity:1.000}', '.st-lab3{opacity:0.000;pointer-events:none}', '.st-f3{transform:translate(0.0px,0.0px)}'])
     assert.ok(open.includes(rule), rule);
   assert.throws(() => renderStackSvg(MODEL, { theme: THEME, open: 'nowhere' }), /no floor "nowhere"/);
   const chat = renderStackSvg(MODEL, { theme: THEME, open: 'chat' });
-  assert.ok(texts(chat).includes("manager's desk · empty") && texts(chat).includes('reports to the group manager') && chat.includes('.st-lab3{opacity:1.000}'), 'the empty desk, in the model\'s words');
+  assert.ok(texts(chat).includes("manager's desk · empty") && texts(chat).includes('reports to the group manager') && chat.includes('.st-lab3{opacity:1.000;pointer-events:auto}'), 'the empty desk, in the model\'s words');
 });
 
 test('drawers and all: every floor they move, by the pose; the frame has room for the furthest', () => {
   const all = renderStackSvg(MODEL, { theme: THEME, opening: 'all', open: true });
   const N = MODEL.floors.length;   // the roof's index
-  // all: floor k out by 6.6·(roof − k) and (0.39.1) down by a station's height (1.75) for each floor above it; the roof stays
-  for (let k = 0; k < N; k++) { const u = 6.6 * (N - k), z = -1.75 * (N - k), x = (-u * Math.cos(Math.PI / 6) * 34).toFixed(1), y = (u * 0.5 * 34 - z * 34).toFixed(1); assert.ok(all.includes(`.st-f${k}{transform:translate(${x}px,${y}px)}`), `all: floor ${k}`); }
+  // all: floor k out by OUT·(roof − k) and (0.39.1) down by a station's height for each floor above it; the roof stays
+  for (let k = 0; k < N; k++) { const u = OUT * (N - k), z = -STATION * (N - k), x = (-u * Math.cos(Math.PI / 6) * 34).toFixed(1), y = (u * 0.5 * 34 - z * 34).toFixed(1); assert.ok(all.includes(`.st-f${k}{transform:translate(${x}px,${y}px)}`), `all: floor ${k}`); }
   assert.ok(all.includes(`.st-f${N}{transform:translate(0.0px,0.0px)}`), 'the roof stays');
   const drawers = renderStackSvg(MODEL, { theme: THEME, opening: 'drawers', open: true });
   assert.ok(drawers.includes('.st-f0{transform:translate(0.0px,0.0px)}') && /\.st-f1\{transform:translate\(\d/.test(drawers), 'drawers: the base stays, the floors above go back (to the upper right)');
-  // (0.39.1) and up, a station's height for each floor under it: floor 1 back 5.5 and up 1.75
-  assert.ok(drawers.includes(`.st-f1{transform:translate(${(5.5 * Math.cos(Math.PI / 6) * 34).toFixed(1)}px,${(-5.5 * 0.5 * 34 - 1.75 * 34).toFixed(1)}px)}`), 'drawers: floor 1 back and up');
+  // (0.39.1) and up, a station's height for each floor under it: floor 1 back and up one station
+  const back = OUT * 5.5 / 6.6;   // (backStep: the clearance's same share as before)
+  assert.ok(drawers.includes(`.st-f1{transform:translate(${(back * Math.cos(Math.PI / 6) * 34).toFixed(1)}px,${(-back * 0.5 * 34 - STATION * 34).toFixed(1)}px)}`), 'drawers: floor 1 back and up');
   assert.equal(/st-slot\d/.test(drawers), false, 'drawers: no slot shells (nothing comes forward)');
   const vb = (s: string) => s.match(/viewBox="[^"]*"/)![0];
   assert.notEqual(vb(all), vb(renderStackSvg(MODEL, { theme: THEME })), 'all has a wider frame than one');
@@ -148,7 +154,8 @@ test('a block: its buildings stood on the plate in a row, each posed in its own 
   assert.ok(closed.indexOf('data-item="gm-plinth"') < closed.indexOf('data-building="ours"'), 'across the street before the buildings (floors out pass over it)');
   assert.ok(/data-ring="gm" data-tone="working"/.test(closed) && /class="st-under" data-item="gm"/.test(closed), 'the kiosk\'s members: their rings; their names under');
   const open = renderBlockSvg(BLOCK, { theme: THEME, open: { building: 'other', floor: 'o-lanes' } });
-  assert.ok(open.includes('.st-b1 .st-f1{transform:translate(-194.3px,112.2px)}') && open.includes('.st-b0 .st-f2{transform:translate(0.0px,0.0px)}') && open.includes('.st-under{opacity:1}'), 'only that building\'s floor out');
+  const og = geo.stacks[1].geo, oOut = og.D - (og.H - og.T);
+  assert.ok(open.includes(`.st-b1 .st-f1{transform:${tr(oOut)}}`) && open.includes('.st-b0 .st-f2{transform:translate(0.0px,0.0px)}') && open.includes('.st-under{opacity:1}'), 'only that building\'s floor out');
   const all = renderBlockSvg(BLOCK, { theme: THEME, opening: 'all', open: { building: 'ours' } });
   assert.ok(all.includes('.st-under{opacity:0}') && all.includes('.st-b1 .st-f0{transform:translate(0.0px,0.0px)}'), 'all: ours a staircase over the street, the other closed, what is across unnamed');
   assert.throws(() => renderBlockSvg(BLOCK, { theme: THEME, open: { building: 'away1', floor: 'x' } }), /no stack building "away1"/);
@@ -345,4 +352,50 @@ test('names and the roof\'s marking: at least 4.5:1 on their slab, in light and 
     assert.ok(r >= 4.5, `${name}, ${mode}, ${opening}: the marking ${mark} on ${roof}: ${r.toFixed(2)}:1`);
   }
   assert.ok(roles.size >= 6, `three colours of floor in each mode (${[...roles].join(', ')})`);
+});
+
+test('role and rank (0.49.0): the lead in the middle of its floor\'s back side, its team in rows facing that side; platforms 0.7 high (the group manager\'s 1.5 times), a lead\'s in its floor\'s accent; the host\'s role words on their edges; the rim and the lead\'s screens', async () => {
+  const { studioSplit } = await import('./fixtures/stack/split.ts');
+  const { stackDocument, agentParts, AGENT_YAW } = await import('../src/iso-systems/stack/index.ts');
+  const { restYaw } = await import('../src/iso-systems/stack/agent.ts');
+  const m = structuredClone(studioSplit(true).base.model) as StackModel, { geo } = stackDocument(m);
+  // the lead: centred on the floor, at its back; the members in front of it, the aisle clear, seats from the middle outward
+  const eng = m.floors.find(f => f.id === 'engine')!, lead = geo.avatars[eng.manager!.id], team = (eng.members ?? []).map(x => geo.avatars[x.id]);
+  assert.ok(Math.abs(lead.plinth[0] + 1.8 - geo.W / 2) < 1e-6, 'the lead in the middle');
+  assert.ok(team.every(t => t.plinth[1] >= lead.plinth[1] + 3.2 + 2.8 - 1e-6), 'its team in front of it, the aisle clear');
+  assert.deepEqual(team.map(t => +(t.plinth[0] + 1.8 - geo.W / 2).toFixed(2)), [-2.2, 2.2, -6.6].slice(0, team.length), 'seats from the middle outward');
+  // ranks and heights
+  assert.equal(lead.rank, 1); assert.equal(lead.height, 0.7);
+  const gm = geo.avatars[m.roof!.members![0].id];
+  assert.equal(gm.rank, 2); assert.ok(Math.abs(gm.height! - 1.05) < 1e-9, 'the group manager 1.5 times');
+  assert.ok(team.every(t => !t.rank && t.height === 0.7), 'members 0.7, no rank');
+  // the drawing: no role words unless the host gives them; the lead's platform in its floor's accent; the rim when asked
+  const plain = renderStackSvg(m, { theme: THEME });
+  assert.equal(/class="st-role"/.test(plain), false, 'no words of the engine\'s own');
+  m.words.roles = { member: 'worker', manager: 'manager', groupManager: 'group manager' }; m.agents = { ...(m.agents ?? {}), leadRim: true };
+  const svg = renderStackSvg(m, { theme: THEME });
+  for (const w of ['worker', 'manager', 'group manager']) assert.ok(texts(svg).includes(w), w);
+  assert.ok(/data-role-word="2" data-min="11"/.test(svg) && /data-role-word="0" data-min="10"/.test(svg), 'each word with its readable size');
+  const plinth = (id: string) => svg.slice(svg.indexOf(`data-item="${id}-plinth"`), svg.indexOf('</g></g>', svg.indexOf(`data-item="${id}-plinth"`)));
+  assert.notEqual(/class="top" fill="([^"]+)"/.exec(plinth(eng.manager!.id))![1], /class="top" fill="([^"]+)"/.exec(plinth(eng.members![0].id))![1], 'the lead\'s platform in its own colour');
+  assert.ok(/data-part="rim"/.test(plinth(eng.manager!.id)) && !/data-part="rim"/.test(plinth(eng.members![0].id)), 'the rim on a lead only');
+  // the lead's screen: curved round its front-right by default; curved round its front; flat in front (its back see-through)
+  for (const [kind, sees] of [['curved-right', false], ['curved-front', true], ['front', true]] as const) {
+    const p = agentParts({ shape: 'sphere', eyes: 'working', screen: 'asked', link: 'connected', lead: true }, { leadScreen: kind }, 'light', 'x');
+    const all = p.screen + p.over;
+    assert.ok(all.includes(`data-lead-screen="${kind}"`), kind);
+    assert.equal(/fill-opacity="\.28"/.test(p.over), sees, `${kind}: a back between the lead and the viewer, see-through`);
+    // (the lines and the glyph on the faces the viewer sees: round the front-right they show; a screen in front of the lead shows
+    //  the viewer its back)
+    if (!sees) assert.ok(/st-scroll/.test(all) && /font-weight="800"[^>]*>\?</.test(all), `${kind}: the working lines and the conversation's glyph`);
+  }
+  // facing: a lead faces its team; a member its screen, squarely; one that needs a person, the viewer
+  assert.equal(restYaw('working', undefined, true), AGENT_YAW.team);
+  assert.equal(restYaw('working'), AGENT_YAW.away);
+  assert.equal(AGENT_YAW.away, -118);
+  assert.equal(restYaw('needs-you', undefined, true), AGENT_YAW.toward);
+  // the model's checks
+  const bad = structuredClone(m) as unknown as Record<string, any>; bad.agents.leadScreen = 'side'; bad.agents.leadRim = 'yes'; bad.words.roles = { boss: 'x' };
+  const said = checkStack(bad as StackModel).map(p => p.path).sort();
+  assert.deepEqual(said, ['/agents/leadRim', '/agents/leadScreen', '/words/roles/boss']);
 });

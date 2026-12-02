@@ -38,6 +38,9 @@ export { provide } from './stack-engine.ts';
 export const STACK_CSS = AGENT_MOTION_CSS + LINK_CSS
   // (0.47.0) the selection (el.selected): an agent, a floor's plate or a link, outlined in the host's --stack-selected
   + '.st-agent.st-selected [data-part="body"]{filter:drop-shadow(0 0 2px var(--stack-selected,#2a64d6)) drop-shadow(0 0 5px var(--stack-selected,#2a64d6))}'
-  + '[data-part="block"].st-selected{filter:drop-shadow(0 0 3px var(--stack-selected,#2a64d6))}.st-link.st-selected .st-link-line{stroke-opacity:1;stroke-width:3.5}';
+  + '[data-part="block"].st-selected{filter:drop-shadow(0 0 3px var(--stack-selected,#2a64d6))}.st-link.st-selected .st-link-line{stroke-opacity:1;stroke-width:3.5}'
+  // (0.49.0) the hand: a floor's plate always (a click opens it); an agent and a link while the host listens for select
+  + '[data-floor]{cursor:pointer}:host(:state(pickable)) .st-agent,:host(:state(pickable)) .st-link{cursor:pointer}';
 export { rebuild } from './stack-live.ts';
+export { loadBlock, blockReady } from './stack-block.ts';
 export { keepLabelsReadable, stackPicture, paintShown, shapeKey, repose, reopen, patchStatuses, turnAgent, ShowPaint, showTimeline, showPlan, msOf, membersOf, registerAgentMarks };

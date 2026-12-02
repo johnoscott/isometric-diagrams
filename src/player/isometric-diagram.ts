@@ -237,6 +237,7 @@ export class IsometricDiagram extends Base {
 
   #draw() {
     const root = this.#shadow!, mode = this.#mode();
+    if (!this.#stack && !this.#picture && this.#source === undefined) this.#bundle();
     if (this.#stack) { if (S) this.#drawStack(mode); else this.#loadStack(); return; }
     if (this.#picture) { this.#drawPicture(); return; }
     if (this.#kind === 'stack' || this.#kind === 'picture') this.#end();
@@ -272,6 +273,21 @@ export class IsometricDiagram extends Base {
     tell('isometric-ready');
   }
 
+  /** (0.49.0) a show inline: the element's script holds a show bundle, { stack, objects?, buildings?, show } (YAML or JSON), not a
+   *  drawing; taken as if the host had set el.stack, el.objects, el.buildings and el.show. A page that only inlines what it shows
+   *  (a blog's diagram block) plays a show with no script of its own */
+  #bundleText: string | undefined;
+  #bundle() {
+    const t = dedent(this.#scripts()[0]?.textContent ?? ''); if (t === this.#bundleText) return;
+    this.#bundleText = t;
+    if (!/^show\s*:/m.test(t) || !/^stack\s*:/m.test(t)) return;
+    let b: { stack?: StackModel; objects?: StackObject[]; buildings?: Record<string, ShowBuilding>; show?: ShowDoc | string } | undefined;
+    try { b = parseYaml(t) as typeof b; } catch { return; }
+    if (!b || typeof b !== 'object' || !b.stack || !b.show) return;
+    this.#objects = b.objects; this.#buildings = b.buildings ?? {};
+    this.#show = typeof b.show === 'string' ? parseYaml(b.show) as ShowDoc : b.show;
+    this.#stack = b.stack; this.#statuses.clear(); this.#pending = [];
+  }
   /** (0.45.0) the stack's part, loaded; then the statuses set meanwhile, and the stack drawn */
   #loadStack() {
     loadStack().then(() => {
@@ -312,6 +328,11 @@ export class IsometricDiagram extends Base {
     this.#name = this.getAttribute('label') ?? this.#stack!.marking ?? 'Stack';
     // (0.43.0) a show: its plan as the player's timeline, its paint over the stack's
     let tl: ReturnType<StackPart['showTimeline']> | undefined;
+    // (0.49.0) a show with a block among its buildings: the block part loaded first (once), then drawn
+    if (this.#show && !S!.blockReady() && Object.values(this.#buildings).some(b => 'block' in b && b.block)) {
+      S!.loadBlock().then(() => { this.#end(); this.#later(); }, e => this.#problem(new Error(`the block part did not load (isometric-block.js, beside isometric-stack.js): ${(e as Error).message}`)));
+      this.#end(); return;
+    }
     if (this.#show) {
       try {
         const names = Object.keys(this.#buildings), all = [...(this.#objects ?? []), ...Object.values(this.#buildings).flatMap(b => b.objects ?? [])];
@@ -349,19 +370,53 @@ export class IsometricDiagram extends Base {
       this.#mark();
     } };
   }
+  /** (0.49.0) an agent turned toward the viewer (true) or back to its own facing: the hover turn, for a host that walks the
+   *  agents (a card's next and previous). id: an object's id or the model's */
+  turnAgent(id: string, toward: boolean): void { this.#turn(this.#modelIdOf(id), toward); }
+  #turn(mid: string, toward: boolean) { const r = this.#shadow?.querySelector('.iso-play-stage svg'); if (r && this.#shown && this.#kind === 'stack' && !r.hasAttribute('data-block')) S!.turnAgent(r, this.#shown, mid, toward); }
+  #modelIdOf(id: string): string { return this.#nowObjects()?.find(o => o.id === id)?.modelId ?? id.replace(/\//g, '--'); }
+  /** (0.49.0) where an agent is on the page now: its box (client px), and its screen's top corner (the end further right) with
+   *  the screen's plane as a unit vector across the page (the corner a host's UI can come out of); undefined if it isn't drawn.
+   *  id: an object's id or the model's */
+  agentBox(id: string): { id: string; modelId: string; rect: { x: number; y: number; width: number; height: number }; screen?: { corner: [number, number]; plane: [number, number] }; eyes?: string; chat?: string } | undefined {
+    const mid = this.#modelIdOf(id), g = this.#shadow?.querySelector(`.iso-play-stage svg .g-blocks > .st-agent[data-agent="${CSS.escape(mid)}"]`);
+    if (!g || this.#kind !== 'stack') return undefined;
+    const r = g.getBoundingClientRect(); if (!r.width) return undefined;
+    const ob = this.#nowObjects()?.find(o => o.modelId === mid), sc = g.querySelector('[data-part="screen"]')?.getBoundingClientRect();
+    // (the screen stands along the plinth's back edge, in the plane along x: its top edge falls tan 30° of its width to the right)
+    const screen = sc && sc.width > 0 ? { corner: [sc.right, sc.top + sc.width * Math.tan(Math.PI / 6)] as [number, number], plane: [Math.cos(Math.PI / 6), 0.5] as [number, number] } : undefined;
+    // (and what it shows now: its eyes, the state, and its screen's conversation, so a host's card says what the drawing says)
+    return { id: ob?.id ?? mid, modelId: mid, rect: { x: r.x, y: r.y, width: r.width, height: r.height }, ...(screen ? { screen } : {}), eyes: g.getAttribute('data-eyes') ?? undefined, chat: g.getAttribute('data-screen') ?? undefined };
+  }
+  /** (0.49.0) the hand: while a host listens for `select`, what selects shows it (a CSS state, :state(pickable)) */
+  #picks = 0;
+  #internals: ElementInternals | undefined;
+  override addEventListener(type: string, l: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions): void {
+    super.addEventListener(type, l as EventListenerOrEventListenerObject, o);
+    if (type === 'select' && l) { this.#picks++; this.#pickable(true); }
+  }
+  override removeEventListener(type: string, l: EventListenerOrEventListenerObject | null, o?: boolean | EventListenerOptions): void {
+    super.removeEventListener(type, l as EventListenerOrEventListenerObject, o);
+    if (type === 'select' && l) { this.#picks = Math.max(0, this.#picks - 1); if (!this.#picks) this.#pickable(false); }
+  }
+  #pickable(on: boolean) {
+    try { this.#internals ??= this.attachInternals(); const st = this.#internals.states as unknown as Set<string>; if (on) st.add('pickable'); else st.delete('pickable'); } catch { /* (an engine without custom states: the arrow stays) */ }
+  }
   /** (0.42.0) an agent turns toward the viewer while pointed at or focused, and back half a second after */
   #hearAgents(root: ShadowRoot) {
     const back = new Map<string, ReturnType<typeof setTimeout>>();
     let over: string | undefined;
     const idOf = (e: Event) => ((e.composedPath()[0] as Element).closest?.('.st-agent[data-agent]')?.getAttribute('data-agent')) ?? undefined;
     const svg = () => root.querySelector('.iso-play-stage svg');
-    const turn = (id: string, toward: boolean) => { const r = svg(); if (r && this.#shown && this.#kind === 'stack') S!.turnAgent(r, this.#shown, id, toward); };
-    const enter = (id: string) => { clearTimeout(back.get(id)); turn(id, true); };
-    const leave = (id: string) => { clearTimeout(back.get(id)); back.set(id, setTimeout(() => turn(id, false), 500)); };
-    root.addEventListener('pointerover', e => { const id = idOf(e); if (id === over) return; if (over) leave(over); over = id; if (id) enter(id); });
-    this.addEventListener('pointerleave', () => { if (over) leave(over); over = undefined; });
-    root.addEventListener('focusin', e => { const id = idOf(e); if (id) enter(id); });
-    root.addEventListener('focusout', e => { const id = idOf(e); if (id) leave(id); });
+    const turn = (id: string, toward: boolean) => this.#turn(id, toward);
+    // (0.49.0) agententer / agentleave: a host's own UI over the agents (a card, a tooltip) knows where the agent is
+    const tell = (type: 'agententer' | 'agentleave', id: string, via: 'pointer' | 'focus') => { const box = this.agentBox(id); if (box) this.dispatchEvent(new CustomEvent(type, { detail: { ...box, via } })); };
+    const enter = (id: string, via: 'pointer' | 'focus') => { clearTimeout(back.get(id)); turn(id, true); tell('agententer', id, via); };
+    const leave = (id: string, via: 'pointer' | 'focus') => { clearTimeout(back.get(id)); back.set(id, setTimeout(() => turn(id, false), 500)); tell('agentleave', id, via); };
+    root.addEventListener('pointerover', e => { const id = idOf(e); if (id === over) return; if (over) leave(over, 'pointer'); over = id; if (id) enter(id, 'pointer'); });
+    this.addEventListener('pointerleave', () => { if (over) leave(over, 'pointer'); over = undefined; });
+    root.addEventListener('focusin', e => { const id = idOf(e); if (id) enter(id, 'focus'); });
+    root.addEventListener('focusout', e => { const id = idOf(e); if (id) leave(id, 'focus'); });
     // (0.44.0) clicks and keys: an agent selects; a floor selects and opens or closes; a click pauses a playing show
     // (what was pressed is read at the press: an agent pointed at turns, and its parts are drawn anew under the pointer, so
     //  the browser's own click, which wants the same element pressed and let go, may never come)

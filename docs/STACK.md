@@ -279,12 +279,83 @@ el.show = { show: 1, timeline: [{ say: 'The town', opening: 'all', open: true },
   march (a link by each end, if the new building has that link), a view that names an object, and **the selection**.
 - `checkShow(doc, objects, buildings)` checks the names (the element passes its buildings' and every building's objects).
 
+### A block as a building: separate buildings become one stack (0.49.0)
+
+A building in `el.buildings` may be a block instead of a stack: `{ block, as? }`, `block` a block/1 model (several buildings on
+one ground: docs below, "A block"), its members drawn as agents when it says `agents`. A step that moves to it shows the
+block; a step that moves from it to a stack shows the stack. Floors and members found in both (by id, or by `as`) move from
+where they stood to where they go: two workspaces, each a building of its own, become a group, their floors leaving their
+buildings to stack one on the other, the roof and its manager coming down onto the top; back, they part again. Staged (2.8 s):
+what goes fades out first, the floors travel, what comes arrives, the links last. Under reduced motion, a cut. While a block is
+shown, the camera frames it whole, and a stack's own features rest (no statuses, no turns).
+
+```js
+el.stack = group;                                       // the two floors under the group's roof
+el.buildings = { apart: { block: twoWorkspaces }, group: { model: group } };
+el.show = { show: 1, timeline: [{ say: 'two workspaces', building: 'apart' }, { say: 'a group', building: 'group' }] };
+```
+
+The block is drawn by a third file, `isometric-block.js`, beside the element's two (docs/MOTION.md): the stack's part imports
+it the first time a show's building is a block, so a page of stacks never fetches it.
+
 ### The selection (0.47.0)
 
 `el.selected` is what is selected: an object's id (the model's without objects), marked in the drawing (an agent's glow, a
 floor's plate outlined, a link drawn full; the host's `--stack-selected` colours it). A click sets it (and raises `select`); the
 host may set it. When a show moves to another building the selection goes with it, named as it is there, and `select` is
 raised again with `carried: true` (with `id: undefined` when the building hasn't it).
+
+### Role and rank (0.49.0)
+
+How a stack shows who leads (the owner's pick, from the rank study):
+
+- **Places.** A floor's manager stands in the middle of the floor's back side (the back-right side as drawn), facing its team;
+  the members sit in rows of up to four in front of it, an aisle clear between, every member squarely at its own screen, so
+  they all face the same way. Seats are fixed by index, filling a row from the middle outward, so a member added moves no one.
+  A floor is as deep as its rows need. The stack's own manager stands the same way on the roof.
+- **Platforms.** Every platform is 0.7 high (up from 0.35), so a role word fits its edge. A floor manager's is in its floor's
+  colour (its accent), the stack's own manager's 1.5 times as high and a deeper shade. `agents.leadRim: true` adds a thin rim
+  round a lead's platform, a darker shade of its colour (off by default).
+- **Role words.** `words.roles: { member, manager, groupManager }`, the host's words, lettered along each platform's right
+  edge: a member's small and light, a lead's bold. Each shows only where it reaches its readable size on screen (10 px a
+  member's, 11 a lead's) and is left off where it doesn't; the names' placing treats them as lettering. No words given, none
+  drawn.
+- **A lead's headset** has its boom on the other side of its head from its members'.
+- **A lead's screen** (`agents.leadScreen`): `curved-right` (the default), a wide screen curved round its front-right from
+  its own point of view; `curved-front`, the same round its front; `front`, flat, squarely in front of it. A screen standing
+  between the lead and the viewer shows its back see-through, so the lead always shows. Every screen state shows on the faces
+  the viewer sees: the working lines scrolling, the conversation's glyph, the mark if asked.
+- **The hover turn** turns a lead back to its team after.
+
+### Agents for a host's own UI (0.49.0)
+
+A host that puts its own UI over the agents (a card, a tooltip) needs to know where they are, and a hand on what selects:
+
+- **`agententer` and `agentleave`**: raised when the pointer or keyboard focus reaches or leaves an agent, with
+  `{ id, modelId, rect, screen?: { corner, plane }, eyes, chat, via: 'pointer' | 'focus' }`. `rect` is the agent's box in client px;
+  `screen.corner` is the top corner of the agent's screen (its end further right, client px), and `screen.plane` the screen's
+  plane across the page as a unit vector, so a host can draw something coming out of the screen, in its plane. `eyes` and
+  `chat` are what the agent shows now (its state's eyes, its screen's conversation), so a host's card says what the drawing says.
+- **`el.agentBox(id)`**: the same, now, for any agent drawn (an object's id or the model's); `undefined` if it isn't drawn.
+- **`el.turnAgent(id, toward)`**: the hover turn: the agent turns to face the viewer (`true`) or back to its own facing
+  (`false`), 0.7 s (a cut under reduced motion). A host that walks the agents (a card's next and previous) turns them with it.
+- **The hand**: a floor's plate always shows the pointer (a click opens it); agents and links show it while the host listens
+  for `select` (a CSS state on the element, `:state(pickable)`). A drawing nobody listens to keeps the arrow.
+
+### A show inline (0.49.0)
+
+The element's script may hold a whole show instead of a drawing: a show bundle, `{ stack, objects?, buildings?, show }` (YAML
+or JSON), taken as if the host had set `el.stack`, `el.objects`, `el.buildings` and `el.show`. A page that only inlines what it
+shows (a blog's diagram block) plays a show with no script of its own; `controls`, `autoplay`, `loop` and `reduced-motion` work
+as for a show set from script. Agent marks are still registered by the page's script (`registerAgentMarks`).
+
+```html
+<isometric-diagram autoplay loop><script type="text/yaml">
+stack: { ... }        # a stack/1 model
+buildings: { ... }    # optional: the buildings its steps move to
+show: { show: 1, timeline: [ ... ] }
+</script></isometric-diagram>
+```
 
 ## Links (0.46.0)
 

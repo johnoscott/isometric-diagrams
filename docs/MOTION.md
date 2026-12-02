@@ -180,7 +180,10 @@ from the same place the first time a stack is drawn; a page of drawings and pict
 served under other names, relative paths kept) keeps it working. A host that copies the player into its
 own app copies both, side by side. Without the second file (or offline) the element draws no stack: it says "the stack's part
 did not load (isometric-stack.js, beside isometric-diagram.js)" in its place and raises `isometric-error`; set `el.stack` again
-once the file is there and it is loaded and drawn. Write the text in a
+once the file is there and it is loaded and drawn. (0.49.0) A third file, `isometric-block.js`, is the stack's part's own: it
+imports it the same way (`import('./isometric-block.js')`, literal, relative) the first time a show's building is a block
+(docs/STACK.md); serve and vendor all three side by side. Without it, a show with a block says "the block part did not load
+(isometric-block.js, beside isometric-stack.js)" and raises `isometric-error`. Write the text in a
 `<script type="text/yaml">`, or straight in the element with `&` and `<` escaped. It plays the scene's `motion`, or else its `steps`;
 a drawing with neither is drawn, and its file's own `ants:` march (0.19.0; before that only a motion's did).
 

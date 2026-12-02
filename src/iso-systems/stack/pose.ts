@@ -21,7 +21,7 @@ export const backStep = (g: StackGeometry) => clearance(g) * 5.5 / 6.6;
 /** (0.39.1) all and drawers: the floors spread apart this much more, one station's height (a plinth and its avatar), so what
  *  stands on a floor stays under the slab above with room to spare */
 export const openGap = (_g: StackGeometry) => STATION;
-const STATION = 0.35 + 1.4;
+const STATION = 0.7 + 1.4;   // (0.49.0: platforms 0.7 high)
 
 export function closedPose(g: StackGeometry): Pose {
   return Object.fromEntries(g.floors.map((_, k) => [k, { u: 0, open: 0 }]));
@@ -49,7 +49,8 @@ export function poseValues(g: StackGeometry, p: Pose, mode: StackMode): Record<s
     const k = Number(ks);
     out[`st-f${k}`] = { transform: `translate(${(-u * C * S).toFixed(1)}px,${(u * 0.5 * S - z * S).toFixed(1)}px)` };
     out[`st-drop${k}`] = { transform: `translate(0px,${(drop * open).toFixed(1)}px)` };
-    out[`st-lab${k}`] = { opacity: k === ROOF ? '1' : open.toFixed(3) };
+    // ((0.49.0) a floor's hidden names take no pointer: they lie over what shows (a badge, the floor below) and would catch it)
+    out[`st-lab${k}`] = { opacity: k === ROOF ? '1' : open.toFixed(3), 'pointer-events': k === ROOF || open > 0.5 ? 'auto' : 'none' };
     if (mode !== 'drawers') out[`st-slot${k}`] = { opacity: Math.min(1, open * 4).toFixed(3) };
   }
   return out;

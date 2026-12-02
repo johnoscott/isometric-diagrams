@@ -53,6 +53,10 @@ export interface AgentsOptions {
   /** the body's size (default 1.25) and how high it floats over its plinth, grid units (default 1.25) */
   size?: number;
   float?: number;
+  /** (0.49.0) a thin rim round a lead's platform, a darker shade of its colour (default off) */
+  leadRim?: boolean;
+  /** (0.49.0) a lead's screen: curved round its front-right (the default), curved round its front, or flat in front of it */
+  leadScreen?: 'curved-right' | 'curved-front' | 'front';
 }
 export interface Member {
   id: string;
@@ -122,7 +126,7 @@ export interface StackModel {
   /** (0.42.0) draw the members as agents (a body with eyes, a headset, a screen behind, a mark), not as avatars with rings */
   agents?: AgentsOptions;
   /** the few words the engine draws that aren't in the model's names. Required */
-  words: { emptyDesk: string; emptyDeskSub?: string };
+  words: { emptyDesk: string; emptyDeskSub?: string; roles?: { member?: string; manager?: string; groupManager?: string } };
   /** (0.46.0) relationships between things on the stack, drawn as lines between them */
   links?: StackLink[];
   /** (0.46.0) the host's link kinds → how each looks (a kind not named: a quiet grey line). The engine has no kinds of its own */
@@ -142,6 +146,7 @@ export function checkStack(m: unknown): StackProblem[] {
   if (typeof m.id !== 'string' || !ID.test(m.id)) bad('/id', 'an id: letters, digits, - and _, starting with a letter');
   if (typeof m.marking !== 'string') bad('/marking', 'the roof\'s marking: a string');
   if (!isObj(m.words) || typeof m.words.emptyDesk !== 'string') bad('/words/emptyDesk', 'the words for an empty desk: the engine has none of its own');
+  if (isObj(m.words) && m.words.roles !== undefined) { const r = m.words.roles; if (!isObj(r)) bad('/words/roles', 'the role words: { member, manager, groupManager }'); else for (const [k, w] of Object.entries(r)) if (!['member', 'manager', 'groupManager'].includes(k) || typeof w !== 'string') bad(`/words/roles/${k}`, 'member, manager or groupManager: a word'); }
   const states = isObj(m.states) ? m.states : (bad('/states', 'the host\'s state words → tones: the engine has none of its own'), {});
   for (const [w, s] of Object.entries(states)) {
     if (!isObj(s) || !TONES.includes(s.tone as Tone)) bad(`/states/${w}/tone`, `one of ${TONES.join(', ')}`);
@@ -154,7 +159,8 @@ export function checkStack(m: unknown): StackProblem[] {
     const num = (k: string, lo: number, hi: number) => { if (isObj(a) && a[k] !== undefined && (typeof a[k] !== 'number' || !((a[k] as number) >= lo && (a[k] as number) <= hi))) bad(`/agents/${k}`, `a number from ${lo} to ${hi}`); };
     if (!isObj(a)) bad('/agents', 'the agents\' options: an object');
     one('facing', ['away', 'turned', 'toward']); one('mark', ['floor', 'screen', 'both', 'none']); one('headset', ['normal', 'boom', 'off']); one('working', ['screen', 'eyes']);
-    num('band', 0.2, 1); num('size', 0.25, 3); num('float', 0, 6);
+    num('band', 0.2, 1); num('size', 0.25, 3); num('float', 0, 6); one('leadScreen', ['curved-right', 'curved-front', 'front']);
+    if (isObj(a) && a.leadRim !== undefined && typeof a.leadRim !== 'boolean') bad('/agents/leadRim', 'true or false');
   }
   const ids = new Set<string>();
   const id = (v: unknown, path: string) => { if (typeof v !== 'string' || !ID.test(v)) bad(path, 'an id: letters, digits, - and _, starting with a letter'); else if (ids.has(v)) bad(path, `"${v}" is used twice`); else ids.add(v); };

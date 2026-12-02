@@ -16,7 +16,7 @@ export interface StackGeometry {
   /** every drawn thing's id → its floor's index */
   floorOf: Record<string, number>;
   /** the members' avatars: id → [x, y, z] of the avatar's foot centre, and its floor; (0.42.0) the plinth's corner, for an agent */
-  avatars: Record<string, { at: [number, number, number]; floor: number; tone: string; glyph?: string; plinth: [number, number, number] }>;
+  avatars: Record<string, { at: [number, number, number]; floor: number; tone: string; glyph?: string; plinth: [number, number, number]; rank?: 1 | 2; height?: number }>;
   /** (0.42.0) the members are drawn as agents */
   agents: boolean;
   /** (0.46.0) where a link meets each thing, in its floor's frame (closed, unmoved): a member's body, a resource's top, a floor's
@@ -33,12 +33,22 @@ export interface LayoutOptions {
 }
 
 const SLOT = 4.4, PLINTH: [number, number] = [3.6, 3.2];
+/** (0.49.0) every platform's height (grid units), up from 0.35, so a role word fits its edge; a group manager's is 1.5 times it */
+export const PLATFORM = 0.7;
+/** (0.49.0) the members in rows facing the lead's side: up to PER_ROW a row, ROW apart, an AISLE clear in front of the lead */
+const PER_ROW = 4, ROW = 4.2, AISLE = 2.8, SEATS = [-0.5, 0.5, -1.5, 1.5];   // (the aisle as the rank study's: the nearest worker never hides the lead's platform)
+/** (0.49.0) a member's rank: 2 the stack's own manager (on the roof), 1 a floor's manager, 0 a member */
+export const rankOf = (m: StackModel, x: Member): 0 | 1 | 2 => (m.roof?.members?.includes(x) ? (x.role === 'manager' ? 2 : 0) : m.floors.some(f => f.manager === x) ? 1 : 0);
 type Node = Record<string, unknown>;
 
 export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Record<string, unknown>; geo: StackGeometry } {
-  const T = 1.2, H = o.storey ?? 2.6, D = 8;
-  const most = Math.max(1, ...m.floors.map(f => (f.members?.length ?? 0) + (f.kind === 'base' ? (f.resources?.length ?? 0) / 2 : 0)), (m.roof?.members?.length ?? 0) + 1);
-  const W = Math.max(22, Math.ceil((most + 1) * SLOT + 1));   // the members' slots and the manager's after them
+  const T = 1.2, H = o.storey ?? 2.6;
+  // (0.49.0) the lead in the middle of the floor's back side, facing its team; the members in rows in front of it, all facing
+  // the lead's side (each at its own screen): the floor as deep as its rows need, as wide as its widest row
+  const clear0 = H - T + 0.5, rows = Math.max(1, ...m.floors.map(f => Math.ceil((f.members?.length ?? 0) / PER_ROW)));
+  const row0 = clear0 + PLINTH[1] + AISLE, D = Math.max(8, row0 + (rows - 1) * ROW + PLINTH[1] + 0.3);
+  const most = Math.max(1, ...m.floors.map(f => Math.min(PER_ROW, f.members?.length ?? 0) + (f.kind === 'base' ? (f.resources?.length ?? 0) / 2 : 0)), (m.roof?.members?.length ?? 0) + 1);
+  const W = Math.max(22, Math.ceil(most * SLOT + 2));
   const floorIds = [...m.floors.map(f => f.id), `${m.id}-roof`];
   const Z = floorIds.map((_, k) => k * H);
   const geo: StackGeometry = { W, D, T, H, Z, floors: floorIds, floorOf: {}, avatars: {}, anchors: {}, agents: !!m.agents, core: [-2.8, 2.0, 2.4], band: [1.0, 3.6, W - 1, D - 0.8] };
@@ -53,20 +63,20 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
   };
   /** a member: its plinth, holding its avatar, its badge and its resources (repo front left, worktrees beside it, a service back right) */
   const memberNode = (k: number, x: Member, at: [number, number], ghost = false): Node => {
-    const t = tone(x.state);
+    const t = tone(x.state), rank = m.agents ? rankOf(m, x) : 0, ph = rank === 2 ? PLATFORM * 1.5 : PLATFORM, top = Z[k] + T + ph;
     const res = x.resources ?? [];
     const spots: [number, number][] = [[0.2, 1.95], [1.45, 2.1], [2.45, 0.25], [2.45, 1.4]];
     // (0.42.0) an agent stands on its plinth's middle (AGENT_FOOT), as tall as it floats: its node holds its place and its name
     // over it (paint.ts draws the agent there); no badge (its mark is the agent's)
     const ag = !!m.agents, foot: [number, number] = ag ? AGENT_FOOT : [1.05, 0.95];
-    geo.anchors[x.id] = [at[0] + foot[0], at[1] + foot[1], Z[k] + T + 0.35 + (ag ? agentHeight(m.agents) * 0.62 : 1.0)];
-    geo.avatars[x.id] = { at: [at[0] + foot[0], at[1] + foot[1], Z[k] + T + 0.35], floor: k, tone: t.tone, ...(t.glyph ? { glyph: t.glyph } : {}), plinth: [at[0], at[1], Z[k] + T + 0.35] };
+    geo.anchors[x.id] = [at[0] + foot[0], at[1] + foot[1], top + (ag ? agentHeight(m.agents) * 0.62 : 1.0)];
+    geo.avatars[x.id] = { at: [at[0] + foot[0], at[1] + foot[1], top], floor: k, tone: t.tone, ...(t.glyph ? { glyph: t.glyph } : {}), plinth: [at[0], at[1], top], ...(rank ? { rank } : {}), height: ph };
     return {
-      id: mine(k, `${x.id}-plinth`), asset: 'block', role: 'pad', size: [...PLINTH, 0.35], at, ...(ghost ? { ghost: true } : {}),
+      id: mine(k, `${x.id}-plinth`), asset: 'block', role: 'pad', size: [...PLINTH, ph], at, ...(ghost ? { ghost: true } : {}),
       nodes: [
         { id: mine(k, x.id), asset: avatarAsset(x.avatar), role: x.role === 'manager' ? 'lead' : 'work', size: [1.3, 1.3, ag ? agentHeight(m.agents) : 1.4], at: ag ? [foot[0] - 0.65, foot[1] - 0.65] : [0.4, 0.3], label: x.name, ...(x.sub ? { sub: x.sub } : {}), 'label-at': { side: 'above' }, ...(ghost ? { ghost: true } : {}) },
         ...(x.mark && !ag ? [{ id: mine(k, `${x.id}-badge`), asset: 'block', role: 'pad', size: [0.8, 0.8, 0.12], at: [1.75, 0.35], deco: [{ icon: x.mark }] }] : []),
-        ...res.slice(0, 4).map((r, i) => ({ ...resourceNode(k, r, spots[i], [at[0], at[1], Z[k] + T + 0.35]), ...(ghost ? { ghost: true } : {}) })),
+        ...res.slice(0, 4).map((r, i) => ({ ...resourceNode(k, r, spots[i], [at[0], at[1], top]), ...(ghost ? { ghost: true } : {}) })),
       ],
     };
   };
@@ -78,20 +88,25 @@ export function stackDrawing(m: StackModel, o: LayoutOptions = {}): { doc: Recor
     // (0.39.1) nothing stands in the back strip the floor above overhangs when a floor is out (its headroom, H − T): a floor's
     // things are laid from the front edge back, the members' row at the front, the manager's slot behind it, clear of the strip
     const clear = H - T + 0.5;
-    // the manager's slot: in the column after the last member's, clear of it (a back slot in a front slot's column puts their
-    // names on top of each other), so it can stand forward of the strip; null: the empty desk, with the model's words
-    const mx = Math.min(W - PLINTH[0] - 0.4, -0.2 + SLOT * Math.max(1, f.members?.length ?? 0));
+    // (0.49.0) the manager's place: the middle of the back side, clear of the strip, facing its team; null: the empty desk there,
+    // with the model's words
+    const mx = W / 2 - PLINTH[0] / 2;
     if (f.manager) kids.push(memberNode(k, f.manager, [mx, clear], ghost));
     else if (f.manager === null) kids.push({ id: mine(k, `${f.id}-desk`), asset: 'block', role: 'slab', ghost: true, size: [2.0, 1.4, 0.7], at: [mx + 0.8, clear + 0.8], label: m.words.emptyDesk, ...(m.words.emptyDeskSub ? { sub: m.words.emptyDeskSub } : {}) });
-    // the members: the front row, left to right, a slot each
-    (f.members ?? []).forEach((x, i) => kids.push(memberNode(k, x, [0.6 + i * SLOT, D - PLINTH[1] - 0.1], ghost)));
+    // the members: rows of up to PER_ROW in front of the lead, the aisle clear; each seat fixed by its index, filling a row from
+    // the lead's middle outward (left of it, right of it, then the outer two), so a member added at the end moves no one
+    (f.members ?? []).forEach((x, i) => { const r = Math.floor(i / PER_ROW), c = SEATS[i % PER_ROW]; kids.push(memberNode(k, x, [W / 2 + c * SLOT - PLINTH[0] / 2, row0 + r * ROW], ghost)); });
     // what is the floor's own (a base floor's services and schedules): in a row behind the strip, then one in front of it
-    (f.resources ?? []).forEach((r, i) => kids.push({ ...resourceNode(k, r, [0.8 + (i % Math.ceil(W / 3.4)) * 3.4, i < W / 3.4 ? clear + 0.2 : 4.6], [0, 0, Z[k] + T]), ...(ghost ? { ghost: true } : {}) }));
+    // ((0.49.0) from the right end of the back strip leftward: the lead has the middle, and the left end is under the lettering
+    //  of the floor above when the floors open as drawers)
+    const cols = Math.max(1, Math.floor((W / 2 - PLINTH[0] / 2 - 1.2) / 3.4));
+    (f.resources ?? []).forEach((r, i) => kids.push({ ...resourceNode(k, r, [W - 2.0 - (i % cols) * 3.4, clear + 0.2 + Math.floor(i / cols) * 1.6], [0, 0, Z[k] + T]), ...(ghost ? { ghost: true } : {}) }));
     kids.push({ id: mine(k, `${f.id}-door`), asset: 'gate', role: 'lead', size: [0.3, 1.4, 1.0], at: [0.25, 3.0], ...(ghost ? { ghost: true } : {}) });
     return { id: mine(k, f.id), asset: 'block', role: down ? 'grey' : f.kind === 'base' ? 'grey' : k === 1 && m.floors.length > 2 ? 'slab' : 'blue', size: [W, D, T], at: [0, 0], ...(k ? { z: Z[k] } : {}), ...(remote ? { ghost: true } : {}), nodes: kids };
   };
   const roofK = floorIds.length - 1;
-  const roofKids: Node[] = (m.roof?.members ?? []).map((x, i) => memberNode(roofK, x, [1.0 + i * (W - PLINTH[0] - 2) / Math.max(1, (m.roof?.members?.length ?? 1) - 1), 0.2]));
+  // (the stack's own manager in the middle of the roof's back side, as a floor's lead stands on its floor)
+  const rm = m.roof?.members ?? [], roofKids: Node[] = rm.map((x, i) => memberNode(roofK, x, [rm.length === 1 ? W / 2 - PLINTH[0] / 2 : 1.0 + i * (W - PLINTH[0] - 2) / Math.max(1, rm.length - 1), 0.2]));
   (m.roof?.resources ?? []).forEach((r, i) => roofKids.push(resourceNode(roofK, r, [W - 2.4 - i * 1.6, 0.4], [0, 0, Z[roofK] + T])));
   roofKids.push({ id: mine(roofK, `${m.id}-roof-door`), asset: 'gate', role: 'lead', size: [0.3, 1.4, 1.0], at: [0.25, 3.0] });
   geo.band = [1.0, PLINTH[1] + 0.8, W - 1, D - 0.6];
