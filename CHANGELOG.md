@@ -2,6 +2,12 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.47.0 — a step that changes the building; the selection
+
+- A show's step may move to another building (`building:`, `el.buildings` with `as`): floors and members move in place to the
+  new one; statuses, marching links, views and the selection carry across.
+- `el.selected`: the selection, marked in the drawing; carried across a building with a `select` (`carried: true`).
+
 ## 0.46.0 — links: relationships drawn by the engine
 
 - stack/1 `links` (and `linkKinds`): lines between things on the stack that move with their floors; `ants` marches one

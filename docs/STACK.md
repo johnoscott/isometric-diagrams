@@ -253,6 +253,33 @@ click pauses it; a floor clicked moves in place without changing the show; Play 
 **A new opening in place** (0.43.0): outside a show too, a new `opening` for the same model swaps the drawing's contents (its
 slot shells, its frame) and moves the floors there from where they were, the agents kept in painting order.
 
+### Buildings: a step that changes the building (0.47.0)
+
+A step (or a state) may move the show to **another building**: `building: split`. The host gives the buildings the show names,
+each a model and its objects, and `as`, what each of the element's own stack's objects became in it (object ids, old → new; one
+not named is the same, or gone if this building hasn't it):
+
+```js
+el.objects = base.objects; el.stack = base.model;
+el.buildings = { split: { model: split.model, objects: split.objects, as: { 'town/builder': 'team/builder', 'town/painter': 'team/painter' } } };
+el.show = { show: 1, timeline: [{ say: 'The town', opening: 'all', open: true }, { say: 'A floor of its own', building: 'split' }] };
+```
+
+- Played forward, the stack moves to it **in place**: the floors found in both slide from their old slots to their new ones
+  (the floors above a new floor make room), a new floor rises into its slot, a member found in both moves from its old station
+  to its new one (another floor's too), what is only in the old fades out where it was. Sought, stepped back or under reduced
+  motion, it cuts. Steps before any `building:` show `el.stack`.
+- **What carries across, by `as`**: the statuses set so far (builder still needs a person on its new floor), which links
+  march (a link by each end, if the new building has that link), a view that names an object, and **the selection**.
+- `checkShow(doc, objects, buildings)` checks the names (the element passes its buildings' and every building's objects).
+
+### The selection (0.47.0)
+
+`el.selected` is what is selected: an object's id (the model's without objects), marked in the drawing (an agent's glow, a
+floor's plate outlined, a link drawn full; the host's `--stack-selected` colours it). A click sets it (and raises `select`); the
+host may set it. When a show moves to another building the selection goes with it, named as it is there, and `select` is
+raised again with `carried: true` (with `id: undefined` when the building hasn't it).
+
 ## Links (0.46.0)
 
 Relationships between things on the stack, drawn by the engine as lines between them: `links: [{ from, to, kind, ants? }]`, each

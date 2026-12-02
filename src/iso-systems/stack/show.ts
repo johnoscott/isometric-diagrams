@@ -11,7 +11,7 @@ import { agentHeight } from './agent.ts';
 import type { StackModel } from './model.ts';
 
 /** what a state or a step may set: the opening, what is open, and statuses (a status, or a look's name for short) */
-export interface ShowState { opening?: StackMode; open?: string | true | null; set?: Record<string, ItemStatus | Look | string> }
+export interface ShowState { opening?: StackMode; open?: string | true | null; set?: Record<string, ItemStatus | Look | string>; /** (0.47.0) the building shown from then on: one the host gives (el.buildings), by name */ building?: string }
 /** a view: what the camera frames ('all': the whole drawing; else an object's id: a workspace's floor, a member's station),
  *  with a margin (px, the drawing's) and a zoom beyond the fit */
 export interface ShowView { fit: string; margin?: number; zoom?: number }
@@ -36,8 +36,9 @@ export function msOf(v: string | number | undefined, fallback: number): number {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const OPENINGS = ['one', 'drawers', 'all'];
 
-/** Every fault in a show, by its path; with the objects, every id it names is checked too. */
-export function checkShow(doc: unknown, objects?: StackObject[]): ShowProblem[] {
+/** Every fault in a show, by its path; with the objects, every id it names is checked too; (0.47.0) with the buildings' names,
+ *  every building it names */
+export function checkShow(doc: unknown, objects?: StackObject[], buildings?: string[]): ShowProblem[] {
   const out: ShowProblem[] = [], bad = (path: string, message: string) => out.push({ path, message });
   if (!isObj(doc)) return [{ path: '', message: 'a show is an object: show: 1, states, views, a timeline or stories' }];
   if (doc.show !== 1) bad('/show', 'show: 1');
@@ -46,6 +47,7 @@ export function checkShow(doc: unknown, objects?: StackObject[]): ShowProblem[] 
   const state = (s: unknown, p: string) => {
     if (!isObj(s)) return bad(p, 'an object: opening, open, set');
     if (s.opening !== undefined && !OPENINGS.includes(s.opening as string)) bad(`${p}/opening`, `one of ${OPENINGS.join(', ')}`);
+    if (s.building !== undefined && (typeof s.building !== 'string' || (buildings && !buildings.includes(s.building)))) bad(`${p}/building`, `a building the host gives (${buildings?.join(', ') || 'none'})`);
     if (s.open !== undefined && s.open !== null && s.open !== true && typeof s.open !== 'string') bad(`${p}/open`, 'a floor\'s id, true (the whole opening) or null (closed)');
     if (s.set !== undefined) {
       if (!isObj(s.set)) bad(`${p}/set`, 'statuses by object id');
@@ -79,7 +81,7 @@ export function checkShow(doc: unknown, objects?: StackObject[]): ShowProblem[] 
 }
 
 /** one change at a moment: what it sets (statuses resolved), the opening, what is open, the view */
-export interface ShowAct { at: number; step: number; set?: Record<string, ItemStatus | string>; opening?: StackMode; open?: string | true | null; view?: string | null }
+export interface ShowAct { at: number; step: number; set?: Record<string, ItemStatus | string>; opening?: StackMode; open?: string | true | null; view?: string | null; building?: string }
 export interface ShowPlan {
   title?: string;
   /** each step: its start and end (ms) and what it says */
@@ -93,8 +95,8 @@ export const THEN_AFTER = 1000;
 
 /** The show's plan (one story, or its timeline): every step's time and every change's moment, the shorthand resolved (a look's
  *  name for an object of a kind becomes that look's status). Throws for a show with faults. */
-export function showPlan(doc: ShowDoc, story?: string, objects?: StackObject[]): ShowPlan {
-  const p = checkShow(doc, objects); if (p.length) throw new Error(p.map(x => `${x.path || '/'}: ${x.message}`).join('\n'));
+export function showPlan(doc: ShowDoc, story?: string, objects?: StackObject[], buildings?: string[]): ShowPlan {
+  const p = checkShow(doc, objects, buildings); if (p.length) throw new Error(p.map(x => `${x.path || '/'}: ${x.message}`).join('\n'));
   const st = story !== undefined ? doc.stories?.[story] : undefined;
   if (story !== undefined && !st) throw new Error(`no story "${story}" (there is ${Object.keys(doc.stories ?? {}).join(', ') || 'none'})`);
   const steps = st?.timeline ?? doc.timeline ?? Object.values(doc.stories ?? {})[0]?.timeline ?? [];
@@ -111,10 +113,11 @@ export function showPlan(doc: ShowDoc, story?: string, objects?: StackObject[]):
     if (opening !== undefined) act.opening = opening;
     if (open !== undefined) act.open = open;
     if (s.view !== undefined) act.view = s.view;
+    const building = s.building ?? named.building; if (building !== undefined) act.building = building;
     acts.push(act);
     (s.then ?? []).forEach((x, j) => {
       const a: ShowAct = { at: t + msOf(x.after, THEN_AFTER) * (j + 1), step: i };
-      if (x.set) a.set = resolve(x.set); if (x.opening !== undefined) a.opening = x.opening; if (x.open !== undefined) a.open = x.open; if (x.view !== undefined) a.view = x.view;
+      if (x.set) a.set = resolve(x.set); if (x.building !== undefined) a.building = x.building; if (x.opening !== undefined) a.opening = x.opening; if (x.open !== undefined) a.open = x.open; if (x.view !== undefined) a.view = x.view;
       acts.push(a);
     });
     const say = typeof s.say === 'string' ? { title: s.say } : s.say;
@@ -128,13 +131,14 @@ export function showPlan(doc: ShowDoc, story?: string, objects?: StackObject[]):
 
 /** what the show shows at a moment: every status set so far (merged, partial on partial), the opening, what is open, the view,
  *  the step, and when each of the last changes came (for a move to ease from) */
-export interface ShowAt { set: Record<string, ItemStatus | string>; opening?: StackMode; open?: string | true | null; view: string | null; step: number; viewSince: number; prevView: string | null }
+export interface ShowAt { set: Record<string, ItemStatus | string>; opening?: StackMode; open?: string | true | null; view: string | null; step: number; viewSince: number; prevView: string | null; /** (0.47.0) the building by then (none: the element's own stack) */ building?: string }
 export function showAt(plan: ShowPlan, t: number): ShowAt {
   const out: ShowAt = { set: {}, view: null, step: 0, viewSince: -Infinity, prevView: null };
   for (const a of plan.acts) {
     if (a.at > t) break;
     if (a.set) for (const [id, v] of Object.entries(a.set)) { const was = out.set[id]; out.set[id] = typeof v === 'string' || typeof was !== 'object' ? v : { ...was, ...v, ...(v.drift === null ? { drift: undefined } : {}) }; }
     if (a.opening !== undefined) out.opening = a.opening;
+    if (a.building !== undefined) out.building = a.building;
     if (a.open !== undefined) out.open = a.open;
     if (a.view !== undefined && a.view !== out.view) { out.prevView = out.view; out.view = a.view; out.viewSince = a.at; }
     out.step = a.step;

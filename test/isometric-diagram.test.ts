@@ -1036,3 +1036,46 @@ test('links in the element (0.46.0): drawn with the floors and moving with them 
     const before = ${L('studio--nightly>studio--gm')}.classList.contains('st-ants'); el.seek(2); await tick(150); return [before, ${L('studio--nightly>studio--gm')}.classList.contains('st-ants')];`);
   assert.deepEqual(show, [false, true]);
 }));
+
+// ---------- 0.47.0: a show's step that changes the building: the floors and members move to the new one; statuses, links and the selection carried ----------
+const SPLIT = await (async () => {
+  const { studioSplit } = await import('./fixtures/stack/split.ts');
+  const { stackDocument } = await import('../src/iso-systems/stack/index.ts'), { iso } = await import('../src/iso-core/kernel.ts');
+  const s = studioSplit(true);
+  return { ...s, builder: iso(...stackDocument(s.split.model).geo.anchors['team--builder']) };
+})();
+test('a building in a show (0.47.0): a step moves the stack to another, in place; the selection, statuses and links carried by `as`; each frame a link with its moving member; sought back, it cuts back', opts, page(`<isometric-diagram mode="light" controls></isometric-diagram>`, async d => {
+  const show = { show: 1, timeline: [{ say: 'the town', opening: 'all', open: true, set: { 'town/builder': 'needs-you' }, hold: '2s' }, { say: 'a floor of its own', building: 'split', hold: '3s' }] };
+  await d.ev(`${S42} window.__sel = []; el.addEventListener('select', e => __sel.push(e.detail)); el.objects = ${JSON.stringify(SPLIT.base.objects)}; el.stack = ${JSON.stringify(SPLIT.base.model)};
+    el.buildings = { split: { model: ${JSON.stringify(SPLIT.split.model)}, objects: ${JSON.stringify(SPLIT.split.objects)}, as: ${JSON.stringify(SPLIT.as)} } }; el.show = ${JSON.stringify(show)};`);
+  await d.until(`!!document.querySelector('isometric-diagram').shadowRoot.querySelector('.iso-play-stage svg [data-agent="town--builder"]')`, 'the town drawn');
+  // selected by the host, marked in the drawing
+  const marked = await d.ev<boolean>(`${S42} el.seek(1); await tick(100); el.selected = 'town/builder'; return svg().querySelector('[data-agent="town--builder"]').classList.contains('st-selected');`);
+  assert.equal(marked, true);
+  // sought to the split: a cut; the team's floor there, builder on it, still selected and still needing a person; told
+  const cut = await d.ev<Record<string, unknown>>(`${S42} el.seek(2); await tick(150); const b = svg().querySelector('.g-blocks > [data-agent="team--builder"]');
+    return { floor: !!svg().querySelector('[data-item="team"][data-part="block"]'), gone: !svg().querySelector('[data-agent="town--builder"]'), selected: el.selected, marked: b?.classList.contains('st-selected'), eyes: b?.getAttribute('data-eyes'),
+      link: !!svg().querySelector('.st-link[data-link="team--builder>team--painter"]'), sel: __sel.slice(-1)[0] };`);
+  assert.deepEqual(cut, { floor: true, gone: true, selected: 'team/builder', marked: true, eyes: 'needs-you', link: true, sel: { id: 'team/builder', modelId: 'team--builder', kind: 'manager', carried: true } });
+  // back to step 1: cut back; the selection back as it was named there
+  const back = await d.ev<Record<string, unknown>>(`${S42} el.seek(1); await tick(150); return { builder: !!svg().querySelector('[data-agent="town--builder"]'), team: !!svg().querySelector('[data-item="team"][data-part="block"]'), selected: el.selected };`);
+  assert.deepEqual(back, { builder: true, team: false, selected: 'town/builder' });
+  // played into the split: in place, builder moving on its own from its station on town to its new one, the link from it to
+  // painter with it in every frame
+  const play = await d.ev<{ calm: boolean; same: boolean; frames: number; worst: number; moved: boolean }>(`${S42} const s0 = svg(); s0.__mine = 7; el.seek('1.9s'); el.transport.play(); await new Promise(r => setTimeout(r, 160));
+    const out = { calm: matchMedia('(prefers-reduced-motion: reduce)').matches, same: false, frames: 0, worst: 0, moved: false };
+    await new Promise(done => { const t0 = performance.now(); const f = () => {
+      const g = svg().querySelector('.g-blocks > [data-agent="team--builder"]'), line = svg().querySelector('.st-link[data-link="team--builder>team--painter"] .st-link-line');
+      if (g && g.getAnimations().length && line && line.getAttribute('d')) { out.moved = true; const m = new DOMMatrix(getComputedStyle(g).transform), p = line.getAttribute('d').match(/-?[\\d.]+/g).map(Number);
+        out.frames++; out.worst = Math.max(out.worst, Math.hypot(p[0] - (${SPLIT.builder[0]} + m.e), p[1] - (${SPLIT.builder[1]} + m.f))); }
+      if (performance.now() - t0 < 1300) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
+    el.transport.pause(); out.same = svg().__mine === 7; return out;`);
+  assert.equal(play.same, true, 'in place: the same svg');
+  if (!play.calm) { assert.ok(play.moved && play.frames >= 5, `builder moved on its own (${play.frames} frames)`); assert.ok(play.worst < 0.2, `the link's end ${play.worst.toFixed(2)} px from builder in some frame`); }
+  // a floor clicked in the new building: selected by its id there
+  await d.ev(`${S42} await tick(1500); return 0`);
+  const p = await d.ev<{ x: number; y: number }>(`${S42} const b = svg().querySelector('[data-lettering="team"] text').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };`);
+  for (const type of ['mousePressed', 'mouseReleased']) await d.cdp('Input.dispatchMouseEvent', { type, ...p, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  await d.ev('await tick(80);');
+  assert.deepEqual(await d.ev(`${S42} return [el.selected, __sel.slice(-1)[0].kind];`), ['team', 'workspace']);
+}));

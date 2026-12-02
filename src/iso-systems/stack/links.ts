@@ -20,13 +20,14 @@ export const poseShift = (pose: Pose, k: number): [number, number] => { const p 
 const isOpen = (geo: StackGeometry, pose: Pose, k: number) => k === geo.floors.length - 1 || (pose[k]?.open ?? 0) >= 0.5;
 
 export interface LinkDrawn { id: string; link: StackLink; d: string | undefined }
-/** each link's path in a pose: shift(k), a floor's slide now (px); open(k), whether its things show (else its edge) */
-export function linkPaths(m: StackModel, geo: StackGeometry, shift: (k: number) => [number, number], open: (k: number) => boolean): LinkDrawn[] {
+/** each link's path in a pose: shift(k, id), where the thing on floor k is moved now (px: its floor's slide; (0.47.0) live, a
+ *  member that moves on its own, its own); open(k), whether its things show (else its edge) */
+export function linkPaths(m: StackModel, geo: StackGeometry, shift: (k: number, id: string) => [number, number], open: (k: number) => boolean): LinkDrawn[] {
   const ROOF = geo.floors.length - 1;
   const end = (id: string): { p: [number, number]; closed: boolean } | undefined => {
     const k = geo.floorOf[id]; if (k === undefined) return undefined;
     const shut = k < ROOF && !open(k), a = shut ? geo.anchors[geo.floors[k]] : geo.anchors[id]; if (!a) return undefined;
-    const q = iso(...a), s = shift(k);
+    const q = iso(...a), s = shift(k, shut ? geo.floors[k] : id);
     return { p: [q[0] + s[0], q[1] + s[1]], closed: shut };
   };
   return (m.links ?? []).map(l => {

@@ -59,3 +59,24 @@ test('a view\'s frame from the geometry at a pose: a floor, a member\'s station,
   const z = viewBoxOf({ fit: 'engine/kit', zoom: 2 }, geo, model, closedPose(geo), own, 1.6, objects), k1 = viewBoxOf({ fit: 'engine/kit' }, geo, model, closedPose(geo), own, 1.6, objects);
   assert.ok(Math.abs(z[2] - k1[2] / 2) < 1e-6);
 });
+
+// ---------- (0.47.0) a step that changes the building: show/1's `building`, carried through the plan; ids carried across ----------
+import { studioSplit } from './fixtures/stack/split.ts';
+test('a step\'s building (0.47.0): checked against the buildings given; carried in the plan and at every moment after; a state names one too', async () => {
+  const { base, split } = studioSplit();
+  const doc: ShowDoc = { show: 1, states: { apart: { building: 'split', open: true } }, timeline: [{ say: 'one', opening: 'all', open: true }, { state: 'apart', set: { 'team/builder': 'needs-you' } }, { building: 'nowhere' as string }] };
+  const all = [...base.objects, ...split.objects];
+  assert.deepEqual(checkShow(doc, all, ['split']).map(p => p.path), ['/timeline/2/building']);
+  assert.deepEqual(checkShow({ ...doc, timeline: doc.timeline!.slice(0, 2) }, all, ['split']), []);
+  assert.deepEqual(checkShow({ ...doc, timeline: doc.timeline!.slice(0, 2) }, base.objects, ['split']).map(p => p.path), ['/timeline/1/set/team/builder'], 'an id only in a building: checked against the objects given');
+  const plan = showPlan({ ...doc, timeline: doc.timeline!.slice(0, 2) }, undefined, all, ['split']);
+  assert.equal(showAt(plan, 100).building, undefined); assert.equal(showAt(plan, 3100).building, 'split'); assert.equal(showAt(plan, 5900).building, 'split');
+  // the paint's names across: an id of el.stack's as it is in the building, a link's by each end; one not there: none
+  const { ShowPaint } = await import('../src/player/stack-show.ts');
+  const { split: sp, base: b, as } = studioSplit(true);
+  const paint = new ShowPaint(plan, b.model, b.objects, () => undefined, () => {}, { split: { model: sp.model, objects: sp.objects, as } });
+  const there = paint.rename(undefined, 'split'), back = paint.rename('split', undefined);
+  assert.deepEqual(['town/builder', 'town/mayor', 'engine/kit', 'town/mayor>town/builder', 'town/builder>town/painter', 'town'].map(there), ['team/builder', 'town/mayor', 'engine/kit', undefined, 'team/builder>team/painter', 'town']);
+  // (back: team is gone; builder managed painter only in the split: no such link before)
+  assert.deepEqual(['team/builder', 'team/painter', 'team', 'team/builder>team/painter', 'town/mayor>town/mayor'].map(back), ['town/builder', 'town/painter', undefined, undefined, undefined]);
+});

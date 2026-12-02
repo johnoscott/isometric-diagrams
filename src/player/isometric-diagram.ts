@@ -27,7 +27,7 @@ import { mountPlayer, playersMoved, PLAY_CSS, type Player } from '../iso-viewer/
 import type { Transport } from '../iso-viewer/transport.ts';
 import type { Played } from '../iso-viewer/play.ts';
 import type { StackShown } from './stack-live.ts';
-import type { ShowPaint } from './stack-show.ts';
+import type { ShowPaint, ShowBuilding } from './stack-show.ts';
 import type { ShowDoc } from '../iso-systems/stack/show.ts';
 import { parse as parseYaml } from 'yaml';
 import type { ItemStatus, StackObject } from '../iso-systems/stack/objects.ts';
@@ -154,6 +154,27 @@ export class IsometricDiagram extends Base {
   }
   /** (0.43.0) a show over the stack (show/1: states, views, a timeline or stories; YAML or JSON text, or the object): played
    *  with the transport (`controls`, `autoplay`, `loop`), the `story` attribute choosing a story, `#step=N` with `links` */
+  /** (0.47.0) the buildings a show switches to (a step's `building:`), by name: { model, objects, as } (as: what each of el.stack's
+   *  objects became in it, object ids old → new). The floors and members found in both move from one to the other; statuses and
+   *  the selection carry across by `as` */
+  get buildings(): Record<string, ShowBuilding> { return this.#buildings; }
+  set buildings(v: Record<string, ShowBuilding> | undefined) { this.#buildings = v ?? {}; this.#end(); this.#later(); }
+  #buildings: Record<string, ShowBuilding> = {};
+  /** (0.47.0) what is selected: an object's id (or the model's, without objects), marked in the drawing; set by a click (select),
+   *  or by the host; undefined: nothing. A show that moves to another building carries it there (by `as`) */
+  get selected(): string | undefined { return this.#selected; }
+  set selected(v: string | undefined) { this.#selected = v; this.#mark(); }
+  #selected: string | undefined;
+  /** the objects shown now (a show's building's, else el.objects) */
+  #nowObjects(): StackObject[] | undefined { return this.#showPaint?.objects ?? this.#objects; }
+  /** the selection marked in the drawing: its agent, its floor's plate, or its link */
+  #mark() {
+    const root = this.#shadow?.querySelector('.iso-play-stage svg'), s = this.#shown; if (!root || !s || this.#kind !== 'stack') return;
+    for (const e of Array.from(root.querySelectorAll('.st-selected'))) e.classList.remove('st-selected');
+    if (this.#selected === undefined) return;
+    const mid = this.#nowObjects()?.find(o => o.id === this.#selected)?.modelId ?? this.#selected.replace(/\//g, '--'), q = CSS.escape(mid);
+    root.querySelector(`.g-blocks > .st-agent[data-agent="${q}"], [data-item="${q}"][data-part="block"], .st-link[data-link="${q}"]`)?.classList.add('st-selected');
+  }
   get show(): ShowDoc | undefined { return this.#show; }
   set show(v: ShowDoc | string | undefined) { this.#show = typeof v === 'string' ? parseYaml(v) as ShowDoc : v; this.#end(); this.#later(); }
   /** (0.43.0) a show's step (from 1) or a time ('6s', '800ms') */
@@ -275,6 +296,7 @@ export class IsometricDiagram extends Base {
         const open = openOf(this.getAttribute('open'));
         if (s.model !== this.#stack) S!.patchStatuses(root, s, this.#stack!);
         if (s.open !== open) S!.repose(root, s, open);
+        this.#mark();
         return;
       } catch (e) { this.#problem(e as Error); return; }
     }
@@ -292,10 +314,11 @@ export class IsometricDiagram extends Base {
     let tl: ReturnType<StackPart['showTimeline']> | undefined;
     if (this.#show) {
       try {
-        const plan = S!.showPlan(this.#show, this.getAttribute('story') ?? undefined, this.#objects);
+        const names = Object.keys(this.#buildings), all = [...(this.#objects ?? []), ...Object.values(this.#buildings).flatMap(b => b.objects ?? [])];
+        const plan = S!.showPlan(this.#show, this.getAttribute('story') ?? undefined, this.#objects ? all : undefined, names);
         tl = S!.showTimeline(plan);
         const story = this.getAttribute('story');
-        this.#showPaint = new S!.ShowPaint(plan, this.#stack!, this.#objects, () => this.#shown, i => this.dispatchEvent(new CustomEvent('step', { detail: { index: i, step: i + 1, ...(story ? { story } : {}) } })));
+        this.#showPaint = new S!.ShowPaint(plan, this.#stack!, this.#objects, () => this.#shown, i => this.dispatchEvent(new CustomEvent('step', { detail: { index: i, step: i + 1, ...(story ? { story } : {}) } })), this.#buildings, (_to, carry) => this.#carry(carry));
       } catch (e) { this.#problem(e as Error); return; }
     } else this.#showPaint = undefined;
     const link = tl && this.hasAttribute('links') ? linkOf(location.hash, tl) : undefined, at = this.getAttribute('autoplay');
@@ -323,6 +346,7 @@ export class IsometricDiagram extends Base {
       this.#showPaint?.paint(root, t ?? 0, !!this.#player?.transport.playing);
       // (0.45.0) its words readable at the scale it is shown at, now and on every resize, zoom or camera move
       S!.keepLabelsReadable(root);
+      this.#mark();
     } };
   }
   /** (0.42.0) an agent turns toward the viewer while pointed at or focused, and back half a second after */
@@ -373,12 +397,21 @@ export class IsometricDiagram extends Base {
   /** (0.44.0) what it does: a member, selected; a floor, selected and opened or closed */
   #act(w: { member: string } | { floor: number } | { link: string } | undefined) {
     const s = this.#shown; if (!s || !w) return;
-    const tell = (modelId: string, kind: string) => { const ob = this.#objects?.find(o => o.modelId === modelId); this.dispatchEvent(new CustomEvent('select', { detail: { id: ob?.id ?? modelId, modelId, kind: ob?.kind ?? kind } })); };
+    const tell = (modelId: string, kind: string) => { const ob = this.#nowObjects()?.find(o => o.modelId === modelId); this.#selected = ob?.id ?? modelId; this.#mark(); this.dispatchEvent(new CustomEvent('select', { detail: { id: ob?.id ?? modelId, modelId, kind: ob?.kind ?? kind } })); };
     if ('link' in w) { tell(w.link, 'link'); return; }
     if ('member' in w) { const x = S!.membersOf(s.model).get(w.member); tell(w.member, x?.role === 'manager' ? 'manager' : 'worker'); return; }
     const id = s.geo.floors[w.floor];
     tell(id, 'workspace');
     this.#openFloor(s.opening === 'one' ? (s.open === id ? undefined : id) : s.open === undefined ? true : undefined);
+  }
+  /** (0.47.0) a show moved to another building: the selection as it is named there (select again, carried: true); or, not in it,
+   *  nothing selected (select with id undefined) */
+  #carry(rename: (id: string) => string | undefined) {
+    const was = this.#selected; if (was === undefined) return;
+    const now = rename(was); this.#selected = now; this.#mark();
+    if (now === was) return;
+    const ob = now !== undefined ? this.#nowObjects()?.find(o => o.id === now) : undefined;
+    this.dispatchEvent(new CustomEvent('select', { detail: now === undefined ? { id: undefined, carried: true } : { id: now, modelId: ob?.modelId ?? now.replace(/\//g, '--'), kind: ob?.kind, carried: true } }));
   }
   /** (0.44.0) a floor out (one), the whole opening (all, drawers) or closed: the open attribute (a show's own stack moved in place) */
   #openFloor(open: string | true | undefined) {

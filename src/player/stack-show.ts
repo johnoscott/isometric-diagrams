@@ -9,7 +9,7 @@ import { showAt, viewBoxOf, easeView, CAMERA_MS, type ShowPlan } from '../iso-sy
 import { applyStatuses, lookOf, modelIdOf, type ItemStatus, type StackObject } from '../iso-systems/stack/objects.ts';
 import { membersOf } from '../iso-systems/stack/paint.ts';
 import type { StackModel } from '../iso-systems/stack/model.ts';
-import { patchStatuses, repose, reopen, shapeKey, type StackShown } from './stack-live.ts';
+import { patchStatuses, repose, reopen, rebuild, shapeKey, type StackShown } from './stack-live.ts';
 
 /** the plan as the player's timeline: a beat a step; the camera is the paint's (at gives none) */
 export function showTimeline(plan: ShowPlan): Timeline {
@@ -38,33 +38,69 @@ export function withStatuses(model: StackModel, objects: StackObject[] | undefin
   return m;
 }
 
+/** (0.47.0) a building a show can switch to: its model and objects, and `as`: what each of the element's own stack's objects
+ *  became in it (object ids, old → new; one not named is the same, or gone if it isn't in this building) */
+export interface ShowBuilding { model: StackModel; objects?: StackObject[]; as?: Record<string, string> }
+
 /** a show's paint: what it showed last, and the frame each view gives */
 export class ShowPaint {
   #done = -1;
   #lastT = -1;
   #lastStep = -1;
-  readonly plan: ShowPlan; readonly base: StackModel; readonly objects: StackObject[] | undefined; readonly shown: () => StackShown | undefined; readonly onStep: (i: number) => void;
-  constructor(plan: ShowPlan, base: StackModel, objects: StackObject[] | undefined, shown: () => StackShown | undefined, onStep: (i: number) => void) { this.plan = plan; this.base = base; this.objects = objects; this.shown = shown; this.onStep = onStep; }
+  /** (0.47.0) the building shown (none: the element's own stack) */
+  #building: string | undefined;
+  readonly plan: ShowPlan; readonly base: StackModel; readonly baseObjects: StackObject[] | undefined; readonly shown: () => StackShown | undefined; readonly onStep: (i: number) => void;
+  readonly buildings: Record<string, ShowBuilding>; readonly onBuilding: (to: string | undefined, rename: (id: string) => string | undefined) => void;
+  constructor(plan: ShowPlan, base: StackModel, objects: StackObject[] | undefined, shown: () => StackShown | undefined, onStep: (i: number) => void, buildings: Record<string, ShowBuilding> = {}, onBuilding: (to: string | undefined, rename: (id: string) => string | undefined) => void = () => {}) {
+    this.plan = plan; this.base = base; this.baseObjects = objects; this.shown = shown; this.onStep = onStep; this.buildings = buildings; this.onBuilding = onBuilding;
+  }
+  /** the building shown now: its model and objects */
+  get current(): ShowBuilding { return this.#building !== undefined ? this.buildings[this.#building] : { model: this.base, ...(this.baseObjects ? { objects: this.baseObjects } : {}) }; }
+  get objects(): StackObject[] | undefined { return this.current.objects; }
   /** (0.44.0) draw the show's state again at the next paint (after the reader changed the stack by hand) */
   reset(): void { this.#done = -1; }
+  /** (0.47.0) an id in one building as it is in another: back to the element's own stack's (`as` the other way), then on */
+  rename(from: string | undefined, to: string | undefined): (id: string) => string | undefined {
+    const inv = from !== undefined ? new Map(Object.entries(this.buildings[from]?.as ?? {}).map(([a, b]) => [b, a])) : new Map<string, string>();
+    const fwd = to !== undefined ? this.buildings[to]?.as ?? {} : {};
+    const has = new Set((to !== undefined ? this.buildings[to]?.objects : this.baseObjects)?.map(o => o.id) ?? []);
+    const one = (id: string) => { const b = inv.get(id) ?? id, n = Object.hasOwn(fwd, b) ? fwd[b] : b; return !has.size || has.has(n) ? n : undefined; };
+    // a link's id: each end
+    return id => { if (!id.includes('>')) return one(id); const [a, b] = id.split('>'), x = one(a), y = one(b), l = x && y ? `${x}>${y}` : undefined; return l && (!has.size || has.has(l)) ? l : undefined; };
+  }
   /** the drawing at ms; `playing`: moving forward in time (a change just passed moves; else it cuts) */
   paint(root: Element, t: number, playing: boolean): void {
     const s = this.shown(); if (!s) return;
     const at = showAt(this.plan, t), done = this.plan.acts.filter(a => a.at <= t).length;
     if (done !== this.#done) {
       const forward = playing && t >= this.#lastT && done === this.#done + 1 && t - this.plan.acts[done - 1].at < 1200;
-      const next = withStatuses(this.base, this.objects, at.set);
       const opening = at.opening ?? s.opening, open = at.open === null ? undefined : at.open ?? (at.opening !== undefined ? undefined : s.open);
-      if (opening !== s.opening || shapeKey(next) !== shapeKey(s.model)) reopen(root, s, next, opening, open, forward);
-      else {
-        if (next !== s.model) patchStatuses(root, s, next, forward ? 450 : 0);
-        if (open !== s.open) repose(root, s, open, forward ? 900 : 0, forward);
+      if (at.building !== this.#building) {
+        // (0.47.0) another building: the statuses so far as they are named in it (what isn't in it left out), what became what,
+        // and the move from the one to the other
+        const was = this.#building, renameTo = this.rename(undefined, at.building), carry = this.rename(was, at.building);
+        this.#building = at.building;
+        const b = this.current, set = Object.fromEntries(Object.entries(at.set).flatMap(([id, v]) => { const n = b.objects?.some(o => o.id === id) ? id : renameTo(id); return n ? [[n, v]] : []; }));
+        const next = withStatuses(b.model, b.objects, set);
+        const as: Record<string, string> = {};
+        for (const o of (was !== undefined ? this.buildings[was].objects : this.baseObjects) ?? []) { const n = carry(o.id); if (n !== undefined && n !== o.id) as[o.modelId] = modelIdOf(n); }
+        rebuild(root, s, next, opening, open, as, forward);
+        this.onBuilding(at.building, carry);
+      } else {
+        const next = withStatuses(this.current.model, this.objects, at.set);
+        if (opening !== s.opening || shapeKey(next) !== shapeKey(s.model)) reopen(root, s, next, opening, open, forward);
+        else {
+          if (next !== s.model) patchStatuses(root, s, next, forward ? 450 : 0);
+          if (open !== s.open) repose(root, s, open, forward ? 900 : 0, forward);
+        }
       }
       this.#done = done;
     }
     // the camera: the step's view, easing from the one before over CAMERA_MS after it changed (a function of the time: seekable)
     const r = (root as SVGSVGElement).getBoundingClientRect(), aspect = r.width && r.height ? r.width / r.height : 1.6;
-    const frame = (name: string | null) => viewBoxOf(name ? this.plan.views[name] : null, s.geo, s.model, s.pose, s.own, aspect, this.objects);
+    // (0.47.0) a view of an object, in another building: that object as it is named there
+    const here = (v: ShowPaint['plan']['views'][string] | undefined) => { if (!v || v.fit === 'all' || this.#building === undefined || this.objects?.some(o => o.id === v.fit)) return v; const n = this.rename(undefined, this.#building)(v.fit); return n ? { ...v, fit: n } : { ...v, fit: 'all' }; };
+    const frame = (name: string | null) => viewBoxOf(name ? here(this.plan.views[name]) : null, s.geo, s.model, s.pose, s.own, aspect, this.objects);
     const to = frame(at.view), vb = t - at.viewSince < CAMERA_MS ? easeView(frame(at.prevView), to, (t - at.viewSince) / CAMERA_MS) : to;
     root.setAttribute('viewBox', vb.map(v => v.toFixed(1)).join(' '));
     if (at.step !== this.#lastStep) { this.#lastStep = at.step; this.onStep(at.step); }

@@ -35,5 +35,9 @@ export function statusesOn(stack: StackModel, objects: StackObject[] | undefined
 
 export { provide } from './stack-engine.ts';
 /** the stack's own sheet: the agents' motion and (0.46.0) the links' looks */
-export const STACK_CSS = AGENT_MOTION_CSS + LINK_CSS;
+export const STACK_CSS = AGENT_MOTION_CSS + LINK_CSS
+  // (0.47.0) the selection (el.selected): an agent, a floor's plate or a link, outlined in the host's --stack-selected
+  + '.st-agent.st-selected [data-part="body"]{filter:drop-shadow(0 0 2px var(--stack-selected,#2a64d6)) drop-shadow(0 0 5px var(--stack-selected,#2a64d6))}'
+  + '[data-part="block"].st-selected{filter:drop-shadow(0 0 3px var(--stack-selected,#2a64d6))}.st-link.st-selected .st-link-line{stroke-opacity:1;stroke-width:3.5}';
+export { rebuild } from './stack-live.ts';
 export { keepLabelsReadable, stackPicture, paintShown, shapeKey, repose, reopen, patchStatuses, turnAgent, ShowPaint, showTimeline, showPlan, msOf, membersOf, registerAgentMarks };

@@ -10,7 +10,8 @@ import { eyesOf, type StackModel } from '../iso-systems/stack/model.ts';
 import { AGENT_YAW, agentFacing } from '../iso-systems/stack/agent.ts';
 import { linkPaths } from '../iso-systems/stack/links.ts';
 import type { StackGeometry } from '../iso-systems/stack/layout.ts';
-import type { Pose, StackMode } from '../iso-systems/stack/pose.ts';
+import { poseValues, type Pose, type StackMode } from '../iso-systems/stack/pose.ts';
+import { iso } from '../iso-core/kernel.ts';
 
 export interface StackShown {
   model: StackModel; theme: string; mode: 'light' | 'dark'; opening: StackMode; open: string | true | undefined;
@@ -50,7 +51,12 @@ export function placeLinks(root: Element, shown: StackShown): void {
     const mm = new DOMMatrix(t); return [mm.e, mm.f];
   };
   const ROOF = shown.geo.floors.length - 1, shifts = new Map<number, [number, number]>();
-  for (const { id, link, d } of linkPaths(m, shown.geo, k => shifts.get(k) ?? shifts.set(k, shift(k)).get(k)!, k => k === ROOF || (shown.pose[k]?.open ?? 0) >= 0.5)) {
+  // (0.47.0) a member moving on its own (to another floor, in a new building): where its agent is now
+  const own = (id: string): [number, number] | undefined => {
+    const e = shown.geo.avatars[id] ? blocks?.querySelector<SVGElement>(`:scope > .st-agent[data-agent="${CSS.escape(id)}"]`) : null; if (!e || !e.getAnimations().length) return undefined;
+    const mm = new DOMMatrix(getComputedStyle(e).transform); return [mm.e, mm.f];
+  };
+  for (const { id, link, d } of linkPaths(m, shown.geo, (k, thing) => own(thing) ?? shifts.get(k) ?? shifts.set(k, shift(k)).get(k)!, k => k === ROOF || (shown.pose[k]?.open ?? 0) >= 0.5)) {
     const g = root.querySelector(`.st-link[data-link="${CSS.escape(id)}"]`); if (!g) continue;
     if (d) { g.removeAttribute('display'); for (const p of Array.from(g.children)) p.setAttribute('d', d); } else g.setAttribute('display', 'none');
     g.classList.toggle('st-ants', !!link.ants);
@@ -210,4 +216,66 @@ export function keepLabelsReadable(root: Element): void {
   const later = () => { if (!due) due = requestAnimationFrame(() => { due = 0; if (root.isConnected) fitLabels(root); }); };
   new ResizeObserver(later).observe(root);
   new MutationObserver(later).observe(root, { attributes: true, attributeFilter: ['viewBox'] });
+}
+
+// ---- (0.47.0) another building, in place: the move from one to the other (a show's step: a team leaves for a floor of its own) ----
+const S34 = 34, C30 = Math.cos(Math.PI / 6);
+/** where a pose puts the things of floor k (px), as poseValues' transform */
+const slideOf = (pose: Pose, k: number): [number, number] => { const p = pose[k]; return p ? [-p.u * C30 * S34, p.u * 0.5 * S34 - (p.z ?? 0) * S34] : [0, 0]; };
+/** Another building drawn in place of the one shown: `as` names what became what (model ids, old → new; the same id: the same
+ *  thing). Floors found in both move from where they were to their new slots (a floor that came rises into its own, the
+ *  others make room); a member found in both moves from its old station to its new one, whichever floors they are on; what is
+ *  only in the new fades in, what is only in the old fades out where it was. Animated unless `animate` is false or under
+ *  reduced motion (then a cut). The svg element stays. */
+export function rebuild(root: Element, shown: StackShown, model: StackModel, opening: StackMode, open: string | true | undefined, as: Record<string, string> = {}, animate = true, move = 1100): void {
+  const was = { geo: shown.geo, pose: shown.pose }, back = new Map(Object.entries(as).map(([o, n]) => [n, o]));
+  const oldOf = (id: string) => back.get(id) ?? (Object.hasOwn(as, id) ? undefined : id);
+  const moving = animate && !reduced() && typeof (root as SVGElement).animate === 'function';
+  // what goes: kept as it was drawn (its pose on it), to fade out over the new
+  const ghosts: Element[] = [];
+  if (moving) {
+    const next = stackDocument(model, {}).geo, kept = new Set([...next.floors, ...Object.keys(next.avatars), ...Object.keys(next.floorOf)].map(id => oldOf(id) ?? ''));
+    const gone = (id: string | null) => !!id && !kept.has(id.replace(/-(plinth|badge|desk|door|roof-door)$/, ''));
+    for (const e of Array.from(root.querySelectorAll<SVGElement>('.g-blocks > [data-item], .g-blocks > [data-agent], .g-blocks > [class*="st-f"] > [data-item]'))) {
+      const id = e.getAttribute('data-agent') ?? e.getAttribute('data-item');
+      if (!gone(id)) continue;
+      const top = e.parentElement?.classList.contains('g-blocks') ? e : e.parentElement!;
+      const c = top.cloneNode(true) as SVGElement; c.style.transform = getComputedStyle(top).transform; c.removeAttribute('class'); c.setAttribute('aria-hidden', 'true');
+      for (const x of [c, ...Array.from(c.querySelectorAll('[data-item],[data-agent],[tabindex]'))]) { x.removeAttribute('data-item'); x.removeAttribute('data-agent'); x.removeAttribute('tabindex'); x.removeAttribute('role'); }
+      ghosts.push(c);
+    }
+  }
+  reopen(root, shown, model, opening, open, false);
+  if (!moving) { fitLabels(root); placeLinks(root, shown); return; }
+  const geo = shown.geo, pose = shown.pose, ease = 'cubic-bezier(.45,0,.2,1)';
+  const values = poseValues(geo, pose, opening);
+  const from = (k: number, d: [number, number]) => { const t = values[`st-f${k}`]?.transform ?? 'translate(0px,0px)', m = /translate\(([-\d.]+)px,([-\d.]+)px\)/.exec(t)!; return `translate(${(+m[1] + d[0]).toFixed(1)}px,${(+m[2] + d[1]).toFixed(1)}px)`; };
+  const go = (e: SVGElement, k: number, d: [number, number], fade: boolean) => e.animate([{ transform: from(k, d), ...(fade ? { opacity: 0 } : {}) }, { transform: values[`st-f${k}`]?.transform ?? 'none', ...(fade ? { opacity: 1 } : {}) }], { duration: move, easing: ease, fill: 'backwards' });
+  // each floor: from its old slot (its z, and the slide it had) to its new
+  const delta = (k: number): [number, number] | undefined => {
+    const j = was.geo.floors.indexOf(oldOf(geo.floors[k]) ?? '\u0000'); if (j < 0) return undefined;
+    const a = slideOf(was.pose, j), b = slideOf(pose, k); return [a[0] - b[0], a[1] - b[1] - (was.geo.Z[j] - geo.Z[k]) * S34];
+  };
+  // each member found in both: from its old station to its new (its agent, plinth, name, and what is on its plinth)
+  const memberDelta = (id: string): [number, number] | undefined => {
+    const o = oldOf(id), a = o ? was.geo.avatars[o] : undefined, b = geo.avatars[id]; if (!a || !b) return undefined;
+    const p = iso(...a.plinth), q = iso(...b.plinth), sa = slideOf(was.pose, a.floor), sb = slideOf(pose, b.floor);
+    return [p[0] + sa[0] - (q[0] + sb[0]), p[1] + sa[1] - (q[1] + sb[1])];
+  };
+  const own = new Set<Element>();
+  for (const id of Object.keys(geo.avatars)) {
+    const d = memberDelta(id), k = geo.avatars[id].floor; if (!d) continue;
+    const fd = delta(k); if (fd && Math.hypot(d[0] - fd[0], d[1] - fd[1]) < 0.5) continue;   // (it moves with its floor)
+    const parts = [root.querySelector(`.g-blocks > .st-agent[data-agent="${CSS.escape(id)}"]`), root.querySelector(`.g-blocks > [data-item="${CSS.escape(id)}-plinth"]`), root.querySelector(`.g-labels [data-item="${CSS.escape(id)}"]`)?.closest(`.st-f${k}`)];
+    for (const e of parts) if (e && !own.has(e)) { own.add(e); go(e as SVGElement, k, d, false); }
+  }
+  for (let k = 0; k < geo.floors.length; k++) {
+    const d = delta(k);
+    for (const e of Array.from(root.querySelectorAll<SVGElement>(`.st-f${k}`))) if (!own.has(e) && !(e.parentElement && own.has(e.parentElement))) go(e, k, d ?? [0, geo.H * S34 * 0.6], !d);
+  }
+  // what went fades out over the new, where it was
+  const blocks = root.querySelector('.g-blocks');
+  for (const c of ghosts) { blocks?.append(c); (c as SVGElement).animate([{ opacity: 1 }, { opacity: 0 }], { duration: move * 0.6, easing: 'ease-in', fill: 'forwards' }).onfinish = () => c.remove(); }
+  follow(root, shown);
+  refitAfterMove(root, shown, move);
 }
