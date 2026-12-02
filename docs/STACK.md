@@ -95,7 +95,7 @@ and no style attributes, and `style(svgElement)` to put them and the pose on as 
 (0.45.0) In the element a stack's words stay readable at any fit: the names at least 11 CSS px on screen and the words under
 them (a resource's port, an empty desk's) at least 10, each grown from its foot (a name stays over its agent), fitted again on
 every resize, zoom or camera move; grown words that meet are moved up clear of each other, the agents' names and an empty desk's
-words first. (The floors' lettering is not resized: at a very small fit it is small too.) (0.45.0) The element's stack part is a second file in the package, `isometric-stack.js`, beside `isometric-diagram.js`: the element
+words first. (The floors' lettering is not resized: at a very small fit it is small too.) (0.48.0) The floors' lettering is placed first and nothing moves it: any word that meets it, or a word placed before it, moves up clear (grown or not); an empty desk's words stay on their floor, moved in along it from its edges. (0.45.0) The element's stack part is a second file in the package, `isometric-stack.js`, beside `isometric-diagram.js`: the element
 imports it the first time a stack is drawn, so serve the two side by side. Statuses set before it has loaded are applied once it has.
 
 ## Live
@@ -269,6 +269,12 @@ el.show = { show: 1, timeline: [{ say: 'The town', opening: 'all', open: true },
   (the floors above a new floor make room), a new floor rises into its slot, a member found in both moves from its old station
   to its new one (another floor's too), what is only in the old fades out where it was. Sought, stepped back or under reduced
   motion, it cuts. Steps before any `building:` show `el.stack`.
+- (0.48.0) **Staged, about 2.8 s**: the floors there make room first (0–40% of it), a new floor rises into its slot (20–65%),
+  then the members walk from their old stations to their new ones (50–100%); what goes fades out early.
+- (0.48.0) **Back and forward animate a step**: a change one step from the one shown, landing at that step's start (the
+  transport's back and forward, `el.seek(n)` to the next or the one before, playing through), moves there, back as the reverse
+  (the team walks back, the new floor sinks, the floors close up); the camera eases to the step's view. A scrub, a seek to a
+  far step, `#step=` links and the first paint cut.
 - **What carries across, by `as`**: the statuses set so far (builder still needs a person on its new floor), which links
   march (a link by each end, if the new building has that link), a view that names an object, and **the selection**.
 - `checkShow(doc, objects, buildings)` checks the names (the element passes its buildings' and every building's objects).

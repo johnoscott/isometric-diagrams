@@ -2,6 +2,11 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.48.0 — words clear of the lettering; a staged move; back and forward animate a step
+
+- A stack's words move clear of the floors' lettering; an empty desk's words stay on their floor.
+- The move between buildings is staged (about 2.8 s); a show's back and forward animate one step, back in reverse.
+
 ## 0.47.0 — a step that changes the building; the selection
 
 - A show's step may move to another building (`building:`, `el.buildings` with `as`): floors and members move in place to the

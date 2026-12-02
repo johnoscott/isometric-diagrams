@@ -186,20 +186,29 @@ export function fitLabels(root: Element): void {
     const lab = g.closest('[class*="st-lab"]'), seen = !lab || parseFloat(getComputedStyle(lab).opacity) > 0.5;
     items.push({ g, f, x, yb, seen });
   }
-  const put = (it: (typeof items)[number], dy: number) => {
-    const t = it.f > 1.001 || dy ? `translate(0 ${dy.toFixed(1)}) translate(${it.x} ${it.yb}) scale(${it.f.toFixed(3)}) translate(${-it.x} ${-it.yb})` : '';
+  const put = (it: (typeof items)[number], dy: number, dx = 0) => {
+    const grow = it.f > 1.001 ? ` translate(${it.x} ${it.yb}) scale(${it.f.toFixed(3)}) translate(${-it.x} ${-it.yb})` : '', move = dy || dx ? `translate(${dx.toFixed(1)} ${dy.toFixed(1)})` : '';
+    const t = (move + grow).trim();
     if ((it.g.getAttribute('transform') ?? '') !== t) { if (t) it.g.setAttribute('transform', t); else it.g.removeAttribute('transform'); }
   };
-  // the front ones (lower on screen) first, names before other words; a grown one that meets one placed is moved up, clear of it
-  const placed: DOMRect[] = [];
-  // (the agents' names and an empty desk's words placed before the others: a resource's label gives way, a name stays over its agent)
-  const agent = (it: (typeof items)[number]) => { const id = it.g.getAttribute('data-id'); return id && (id.endsWith('-desk') || root.querySelector(`[data-agent="${CSS.escape(id)}"]`)) ? 0 : 1; };
-  const shown = items.filter(it => it.seen).map(it => { put(it, 0); return { it, r: it.g.getBoundingClientRect(), a: agent(it) }; }).sort((p, q) => p.a - q.a || q.r.bottom - p.r.bottom);
-  for (const { it } of shown) {
+  // (0.48.0) the floors' lettering is placed first: nothing moves it, and a label that meets it gives way
+  const placed: DOMRect[] = Array.from(root.querySelectorAll('[data-lettering] text')).map(t => t.getBoundingClientRect()).filter(r => r.width > 0);
+  // the front ones (lower on screen) first, the agents' names and an empty desk's words before the others (a resource's label
+  // gives way, a name stays over its agent); any that meets one placed is moved up, clear of it
+  const first = (it: (typeof items)[number]) => { const id = it.g.getAttribute('data-id'); return id && (id.endsWith('-desk') || root.querySelector(`[data-agent="${CSS.escape(id)}"]`)) ? 0 : 1; };
+  // (0.48.0) an empty desk's words kept on their floor: moved in along it, clear of its plate's edges
+  const along = (it: (typeof items)[number]) => {
+    const id = it.g.getAttribute('data-id'); if (!id?.endsWith('-desk')) return 0;
+    const plate = root.querySelector(`[data-item="${CSS.escape(id.slice(0, -5))}"][data-part="block"]`)?.getBoundingClientRect(), r = it.g.getBoundingClientRect(); if (!plate) return 0;
+    const pad = 6, over = r.right - (plate.right - pad), under = plate.left + pad - r.left;
+    return (over > 0 ? -over : under > 0 ? under : 0) / k;
+  };
+  const shown = items.filter(it => it.seen).map(it => { put(it, 0); const dx = along(it); if (dx) put(it, 0, dx); return { it, dx, r: it.g.getBoundingClientRect(), a: first(it) }; }).sort((p, q) => p.a - q.a || q.r.bottom - p.r.bottom);
+  for (const { it, dx } of shown) {
     let dy = 0, r = it.g.getBoundingClientRect();
-    for (let n = 0; n < 6 && it.f > 1.001; n++) {
+    for (let n = 0; n < 6; n++) {
       const hit = placed.find(p => r.left < p.right - 1 && r.right > p.left + 1 && r.top < p.bottom - 1 && r.bottom > p.top + 1); if (!hit) break;
-      dy -= (r.bottom - hit.top + 2) / k; put(it, dy); r = it.g.getBoundingClientRect();
+      dy -= (r.bottom - hit.top + 2) / k; put(it, dy, dx); r = it.g.getBoundingClientRect();
     }
     placed.push(r);
   }
@@ -220,6 +229,8 @@ export function keepLabelsReadable(root: Element): void {
 
 // ---- (0.47.0) another building, in place: the move from one to the other (a show's step: a team leaves for a floor of its own) ----
 const S34 = 34, C30 = Math.cos(Math.PI / 6);
+/** (0.48.0) how long a move between buildings takes, staged (slow enough to be seen) */
+export const REBUILD_MS = 2800;
 /** where a pose puts the things of floor k (px), as poseValues' transform */
 const slideOf = (pose: Pose, k: number): [number, number] => { const p = pose[k]; return p ? [-p.u * C30 * S34, p.u * 0.5 * S34 - (p.z ?? 0) * S34] : [0, 0]; };
 /** Another building drawn in place of the one shown: `as` names what became what (model ids, old → new; the same id: the same
@@ -227,7 +238,7 @@ const slideOf = (pose: Pose, k: number): [number, number] => { const p = pose[k]
  *  others make room); a member found in both moves from its old station to its new one, whichever floors they are on; what is
  *  only in the new fades in, what is only in the old fades out where it was. Animated unless `animate` is false or under
  *  reduced motion (then a cut). The svg element stays. */
-export function rebuild(root: Element, shown: StackShown, model: StackModel, opening: StackMode, open: string | true | undefined, as: Record<string, string> = {}, animate = true, move = 1100): void {
+export function rebuild(root: Element, shown: StackShown, model: StackModel, opening: StackMode, open: string | true | undefined, as: Record<string, string> = {}, animate = true, move = REBUILD_MS): void {
   const was = { geo: shown.geo, pose: shown.pose }, back = new Map(Object.entries(as).map(([o, n]) => [n, o]));
   const oldOf = (id: string) => back.get(id) ?? (Object.hasOwn(as, id) ? undefined : id);
   const moving = animate && !reduced() && typeof (root as SVGElement).animate === 'function';
@@ -250,7 +261,10 @@ export function rebuild(root: Element, shown: StackShown, model: StackModel, ope
   const geo = shown.geo, pose = shown.pose, ease = 'cubic-bezier(.45,0,.2,1)';
   const values = poseValues(geo, pose, opening);
   const from = (k: number, d: [number, number]) => { const t = values[`st-f${k}`]?.transform ?? 'translate(0px,0px)', m = /translate\(([-\d.]+)px,([-\d.]+)px\)/.exec(t)!; return `translate(${(+m[1] + d[0]).toFixed(1)}px,${(+m[2] + d[1]).toFixed(1)}px)`; };
-  const go = (e: SVGElement, k: number, d: [number, number], fade: boolean) => e.animate([{ transform: from(k, d), ...(fade ? { opacity: 0 } : {}) }, { transform: values[`st-f${k}`]?.transform ?? 'none', ...(fade ? { opacity: 1 } : {}) }], { duration: move, easing: ease, fill: 'backwards' });
+  // (0.48.0) staged, so it can be seen: the floors there make room (0–40%), a new floor rises into its slot (20–65%), the members
+  // walk from their old stations to their new ones (50–100%)
+  const STAGE = { floor: [0, 0.4], rise: [0.2, 0.45], walk: [0.5, 0.5] } as const;
+  const go = (e: SVGElement, k: number, d: [number, number], fade: boolean, stage: keyof typeof STAGE) => e.animate([{ transform: from(k, d), ...(fade ? { opacity: 0 } : {}) }, { transform: values[`st-f${k}`]?.transform ?? 'none', ...(fade ? { opacity: 1 } : {}) }], { delay: move * STAGE[stage][0], duration: move * STAGE[stage][1], easing: ease, fill: 'backwards' });
   // each floor: from its old slot (its z, and the slide it had) to its new
   const delta = (k: number): [number, number] | undefined => {
     const j = was.geo.floors.indexOf(oldOf(geo.floors[k]) ?? '\u0000'); if (j < 0) return undefined;
@@ -267,15 +281,15 @@ export function rebuild(root: Element, shown: StackShown, model: StackModel, ope
     const d = memberDelta(id), k = geo.avatars[id].floor; if (!d) continue;
     const fd = delta(k); if (fd && Math.hypot(d[0] - fd[0], d[1] - fd[1]) < 0.5) continue;   // (it moves with its floor)
     const parts = [root.querySelector(`.g-blocks > .st-agent[data-agent="${CSS.escape(id)}"]`), root.querySelector(`.g-blocks > [data-item="${CSS.escape(id)}-plinth"]`), root.querySelector(`.g-labels [data-item="${CSS.escape(id)}"]`)?.closest(`.st-f${k}`)];
-    for (const e of parts) if (e && !own.has(e)) { own.add(e); go(e as SVGElement, k, d, false); }
+    for (const e of parts) if (e && !own.has(e)) { own.add(e); go(e as SVGElement, k, d, false, 'walk'); }
   }
   for (let k = 0; k < geo.floors.length; k++) {
     const d = delta(k);
-    for (const e of Array.from(root.querySelectorAll<SVGElement>(`.st-f${k}`))) if (!own.has(e) && !(e.parentElement && own.has(e.parentElement))) go(e, k, d ?? [0, geo.H * S34 * 0.6], !d);
+    for (const e of Array.from(root.querySelectorAll<SVGElement>(`.st-f${k}`))) if (!own.has(e) && !(e.parentElement && own.has(e.parentElement))) go(e, k, d ?? [0, geo.H * S34 * 0.6], !d, d ? 'floor' : 'rise');
   }
   // what went fades out over the new, where it was
   const blocks = root.querySelector('.g-blocks');
-  for (const c of ghosts) { blocks?.append(c); (c as SVGElement).animate([{ opacity: 1 }, { opacity: 0 }], { duration: move * 0.6, easing: 'ease-in', fill: 'forwards' }).onfinish = () => c.remove(); }
+  for (const c of ghosts) { blocks?.append(c); (c as SVGElement).animate([{ opacity: 1 }, { opacity: 0 }], { duration: move * 0.35, easing: 'ease-in', fill: 'forwards' }).onfinish = () => c.remove(); }
   follow(root, shown);
   refitAfterMove(root, shown, move);
 }

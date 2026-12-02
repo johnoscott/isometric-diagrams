@@ -49,6 +49,8 @@ export class ShowPaint {
   #lastStep = -1;
   /** (0.47.0) the building shown (none: the element's own stack) */
   #building: string | undefined;
+  /** (0.48.0) a camera move on the clock (a step stepped to: the time didn't pass through it): from, and when */
+  #cam: { from: [number, number, number, number]; at: number } | undefined;
   readonly plan: ShowPlan; readonly base: StackModel; readonly baseObjects: StackObject[] | undefined; readonly shown: () => StackShown | undefined; readonly onStep: (i: number) => void;
   readonly buildings: Record<string, ShowBuilding>; readonly onBuilding: (to: string | undefined, rename: (id: string) => string | undefined) => void;
   constructor(plan: ShowPlan, base: StackModel, objects: StackObject[] | undefined, shown: () => StackShown | undefined, onStep: (i: number) => void, buildings: Record<string, ShowBuilding> = {}, onBuilding: (to: string | undefined, rename: (id: string) => string | undefined) => void = () => {}) {
@@ -73,7 +75,12 @@ export class ShowPaint {
     const s = this.shown(); if (!s) return;
     const at = showAt(this.plan, t), done = this.plan.acts.filter(a => a.at <= t).length;
     if (done !== this.#done) {
-      const forward = playing && t >= this.#lastT && done === this.#done + 1 && t - this.plan.acts[done - 1].at < 1200;
+      // played through it, or (0.48.0) stepped to: one step from the one shown, at its start (the transport's back and forward;
+      // back plays the reverse: the same moves, from what is shown to the earlier state). A scrub, a far seek, the first: a cut
+      const played = playing && t >= this.#lastT && done === this.#done + 1 && t - this.plan.acts[done - 1].at < 1200;
+      const stepped = this.#lastT >= 0 && Math.abs(at.step - this.#lastStep) === 1 && Math.abs(t - (this.plan.beats[at.step]?.start ?? -1)) < 2;
+      const forward = played || stepped;
+      if (stepped && !played) this.#cam = { from: (root.getAttribute('viewBox') ?? '').split(/\s+/).map(Number) as [number, number, number, number], at: performance.now() };
       const opening = at.opening ?? s.opening, open = at.open === null ? undefined : at.open ?? (at.opening !== undefined ? undefined : s.open);
       if (at.building !== this.#building) {
         // (0.47.0) another building: the statuses so far as they are named in it (what isn't in it left out), what became what,
@@ -101,7 +108,9 @@ export class ShowPaint {
     // (0.47.0) a view of an object, in another building: that object as it is named there
     const here = (v: ShowPaint['plan']['views'][string] | undefined) => { if (!v || v.fit === 'all' || this.#building === undefined || this.objects?.some(o => o.id === v.fit)) return v; const n = this.rename(undefined, this.#building)(v.fit); return n ? { ...v, fit: n } : { ...v, fit: 'all' }; };
     const frame = (name: string | null) => viewBoxOf(name ? here(this.plan.views[name]) : null, s.geo, s.model, s.pose, s.own, aspect, this.objects);
-    const to = frame(at.view), vb = t - at.viewSince < CAMERA_MS ? easeView(frame(at.prevView), to, (t - at.viewSince) / CAMERA_MS) : to;
+    const to = frame(at.view), clock = this.#cam ? (performance.now() - this.#cam.at) / CAMERA_MS : 1;
+    if (clock >= 1) this.#cam = undefined;
+    const vb = this.#cam && this.#cam.from.length === 4 && this.#cam.from.every(Number.isFinite) ? easeView(this.#cam.from, to, clock) : t - at.viewSince < CAMERA_MS ? easeView(frame(at.prevView), to, (t - at.viewSince) / CAMERA_MS) : to;
     root.setAttribute('viewBox', vb.map(v => v.toFixed(1)).join(' '));
     if (at.step !== this.#lastStep) { this.#lastStep = at.step; this.onStep(at.step); }
     this.#lastT = t;
