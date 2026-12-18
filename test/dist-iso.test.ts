@@ -114,7 +114,9 @@ test('the package\'s tarball holds the bundles, their declarations, the assets, 
   // ... by a literal relative specifier, the only dynamic import in it, and no URL computed from import.meta.url: a host that
   // vendors the package as a tree (its files under other names, its paths kept) keeps the import working
   const el = readFileSync(join(OUT, 'isometric-diagram.js'), 'utf8');
-  assert.deepEqual(el.match(/\bimport\s*\([^)]*\)/g), ['import("./isometric-stack.js")'], 'the element imports it from beside itself, by a literal relative specifier');
+  // (0.50.0) and its holder part, the same way
+  assert.deepEqual(el.match(/\bimport\s*\([^)]*\)/g)?.sort(), ['import("./isometric-holder.js")', 'import("./isometric-stack.js")'], 'the element imports them from beside itself, by literal relative specifiers');
+  assert.ok(paths.includes('isometric-holder.js'), 'isometric-holder.js packed beside it');
   assert.ok(!el.includes('import.meta'), 'no URL computed from import.meta');
   // (0.49.0) and the stack part's block part, the third file, the same way: beside them, imported by the stack part only
   assert.ok(paths.includes('isometric-block.js'), 'isometric-block.js packed beside them');

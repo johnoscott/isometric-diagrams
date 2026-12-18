@@ -11,6 +11,9 @@ export { validateSchema, schemaValidator } from './validate.ts';
 export { compile, CompileError } from './compile.ts';
 export type { CompileOptions } from './compile.ts';
 export { renderSvg, renderAnimatedSvg } from './render.ts';
+import './holder-register.ts';   // (0.50.0) the package draws holders
+export { holderParts, holderFaults, frameRows, installHolder, HOLDER_POSER, HOLDER_JAWS, HOLDER_ACTIONS, HOLDER_FRAMES, JAW_MARKS } from './holder.ts';
+export type { HolderOptions, HolderJaw, HolderAction, HolderFrame, HolderHost } from './holder.ts';
 export type { RenderSvgOptions, RenderAnimatedSvgOptions } from './render.ts';
 export type { Compiled, CompiledScene } from './compile.ts';
 export * as stack from './stack/index.ts';

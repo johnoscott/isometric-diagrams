@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { compile } from '../src/iso-systems/compile.ts';
+import '../src/iso-systems/holder-register.ts';
 import { NODE_ASSETS } from '../src/iso-systems/nodes.ts';
 import { themeCss } from '../src/iso-core/theme.ts';
 import { PLAYER_CSS } from '../src/iso-objects/css.ts';
@@ -26,6 +27,7 @@ for (const [kind, more] of [['slab', 'label: SLAB'], ['pad', 'label: pad'], ['vm
   ['fence', 'label: FENCE, gate: { side: w, width: 1.2 }'], ['cloud', 'label: the internet, size: [5, 3.4]'], ['zone', 'label: zone']] as const) {
   cases.push({ name: 'region-' + kind, yaml: `    regions:\n      - { id: r, kind: ${kind}, ${more}${kind === 'cloud' ? '' : ', nodes: ' + n('x')} }\n` });
 }
+cases.push({ name: 'region-holder', yaml: `    regions:\n      - { id: r, kind: holder, label: HOLDER, holder: { grip: 0.6 }, nodes: [{ id: x, size: [2.2, 2.2, 1.5] }] }\n` });
 cases.push({ name: 'region-tunnel', yaml: `    regions:\n      - { id: t, kind: tunnel, label: TUNNEL, at: [0, 0], size: [6, 1.4], height: 0.8, z: 0.2 }\n` });
 
 for (const c of cases) {

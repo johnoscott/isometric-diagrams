@@ -2,6 +2,29 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.50.0 — the holder: a vice that grips what stands on it, and poses that steps and motions turn
+
+Changes you'll notice:
+
+- **A new region kind, `holder`** (docs/ASSETS.md, "The holder"): a thick platform that holds the node in it between two
+  jaws. Each jaw lies flush in a slot in the floor, hinged on an axle at the floor next to what is held, in two halves; a half
+  ring on the axle turns with it through the gap and grows at its hidden tail as it clamps; what is under the floor shows only
+  through the slots; a clear frame stands on the held thing's front. `holder: { grip, jaw, action, ring, axle, frame, holds }`:
+  six jaw shapes (`serrated`, `square`, `studs`, `pads`, `wedge`, `comb`) and four actions (`hinge`, `rise`, `rise-close`,
+  `slide`). The holder is drawn in parts, so what it holds stands between its jaws.
+- **A grip that moves**: a step's or a beat's `grip: { vice: 1 }` (or `{ to, from, duration, easing }`) turns a holder's jaws
+  through 90°, from where the step before left them. Each frame draws the holder's parts again at that moment's grip: a
+  state's new `poses`, which `svgAt` and `paint` draw (a self-contained drawing's too, and in black and white), in the
+  page's player, `<isometric-diagram>`, `renderSvg` and Remotion. A reader who asked for less motion sees each step as it
+  ends. `renderAnimatedSvg` draws a holder as in the still, and says `'poses'` in `skipped`.
+- **Marks the holder brings**: `jaw-STYLE-a|b` (a jaw's teeth on a plain block: serrated, blocks, knurl, claws, pads,
+  grooves), `vice-screw`, and `frame-rows` (an icon, and a screen face).
+
+For a host: a region kind may be `posed` (iso-objects' poses.ts): drawn by a poser a pack registers, and drawn again for a
+state's `poses`. The holder's module (src/iso-systems/holder.ts) registers its poser and marks when it loads; a bundle that
+never loads it (the space editor's) draws a holder as a plain block. A page with a holder in it has the poser in its player
+(`playerScript({ also })`); a page with none has the player as before.
+
 ## 0.49.2 — a manager in front of the slab above; a show frames the stack as posed
 
 Changes you'll notice:

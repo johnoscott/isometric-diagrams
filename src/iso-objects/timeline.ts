@@ -9,7 +9,7 @@ import { ANT_SPEED, antDash, antsOf } from './ants.ts';
 import { silhouette, type Rect } from './labels.ts';
 import { motionModel, planOf, type ItemState, type MotionModel, type LabelState, type MotionPlan, type RouteState, type SceneState } from './motion.ts';
 import { focusView } from './focus.ts';
-import { checkMotion, curveAt, easeOf, msOf, readMs, springAt, type Focus, type MotionDiag, type MotionDoc, type MotionNode, type Say, type Sequence, type SeriesItem, type Transition } from './motion-doc.ts';
+import { checkMotion, curveAt, easeOf, msOf, readMs, springAt, type Focus, type MotionDiag, type MotionDoc, type MotionNode, type Say, type Sequence, type SeriesItem, type Transition, type GripTo } from './motion-doc.ts';
 
 export interface BeatInfo { name: string; index: number; start: number; end: number; say?: Say }
 export interface Cue { beat: string; chapter?: string; index: number; of: number; progress: number; say?: Say; color?: string }
@@ -52,6 +52,7 @@ class Sum {
   pulses: NonNullable<SceneState['pulses']> = [];
   outlines: NonNullable<SceneState['outlines']> = [];
   variants: Record<string, Record<string, number>> = {};
+  poses: Record<string, number> = {};
   marks = 1;
   private at<T extends object>(m: Map<string, T>, id: string): T { let v = m.get(id); if (!v) m.set(id, (v = {} as T)); return v; }
   item(id: string, s: ItemState) { const v = this.at(this.items, id); if (s.opacity !== undefined) v.opacity = (v.opacity ?? 1) * s.opacity; if (s.dx) v.dx = (v.dx ?? 0) + s.dx; if (s.dy) v.dy = (v.dy ?? 0) + s.dy; if (s.scale !== undefined) { v.scale = (v.scale ?? 1) * s.scale; v.about = s.about ?? v.about; } if (s.clip) v.clip = s.clip; }
@@ -84,6 +85,7 @@ class Sum {
     if (this.pulses.length) out.pulses = this.pulses;
     if (this.outlines.length) out.outlines = this.outlines;
     if (some(this.variants)) out.variants = this.variants;
+    if (some(this.poses)) out.poses = this.poses;
     if (camera) out.camera = camera;
     return out;
   }
@@ -101,13 +103,16 @@ export interface MotionSource {
   ants?: ReturnType<typeof antsOf>;
   /** the notes on nothing (JSON keeps no undefined) */
   free?: string[];
+  /** (0.50.0) each posed thing's pose in the still (a holder's grip): what a beat's `grip` may turn */
+  poses?: Record<string, number>;
 }
 export function motionSource(scene: CompiledScene): MotionSource {
   const ants = antsOf(scene.raw), looks = scene.rendered.looks, model = motionModel(scene), free = Object.keys(model.notes).filter(n => model.notes[n] === undefined);
+  const poses = scene.rendered.poses && Object.fromEntries(Object.entries(scene.rendered.poses).map(([id, p]) => [id, p.pose]));
   return {
     model, kinds: Object.fromEntries(scene.routes.map(r => [r.id, r.kind])),
     outlines: Object.fromEntries(scene.layout.items.map(p => [p.id, silhouette(p.box).map(q => [r2(q[0]), r2(q[1])] as [number, number])])),
-    ...(looks && Object.keys(looks).length ? { looks } : {}), ...(ants ? { ants } : {}), ...(free.length ? { free } : {}),
+    ...(looks && Object.keys(looks).length ? { looks } : {}), ...(ants ? { ants } : {}), ...(free.length ? { free } : {}), ...(poses ? { poses } : {}),
   };
 }
 
@@ -254,7 +259,7 @@ export function bindMotion(drawing: CompiledScene | MotionSource, doc: MotionDoc
   const focusIds = (f: Focus | undefined, path: string) => { if (f) { needAll(f.lit, `${path}/lit`); needAll(f.always, `${path}/always`); } };
   function seq(s: Sequence, path: string, abs: { at: number; rate: number } | undefined, isTop: boolean) {
     if (s.name !== undefined && abs) starts.set(s.name, abs.at);
-    if (!isTop) for (const k of ['show', 'hide', 'say', 'enter', 'focus', 'highlight', 'levels', 'variants', 'ants'] as const) if (s[k] !== undefined) err(`${path}/${k}`, `${k} is for a sequence of the document's own series`, k === 'focus' || k === 'highlight' || k === 'ants' ? `here, a child: { ${k}: … }` : undefined);
+    if (!isTop) for (const k of ['show', 'hide', 'say', 'enter', 'focus', 'highlight', 'levels', 'variants', 'grip', 'ants'] as const) if (s[k] !== undefined) err(`${path}/${k}`, `${k} is for a sequence of the document's own series`, k === 'focus' || k === 'highlight' || k === 'ants' ? `here, a child: { ${k}: … }` : undefined);
     needAll(s.show, `${path}/show`); needAll(s.hide, `${path}/hide`); needAll(s.highlight, `${path}/highlight`, 'thing'); focusIds(s.focus, `${path}/focus`);
     for (const id of Object.keys(s.levels ?? {})) if (id !== '*') need(id, `${path}/levels/${id}`);
     for (const [id, name] of Object.entries(s.variants ?? {})) {
@@ -262,6 +267,7 @@ export function bindMotion(drawing: CompiledScene | MotionSource, doc: MotionDoc
       const have = src.looks?.[id] ?? [];
       if (pieces.has(id) && name !== '' && !have.includes(name)) { const d = didYouMean(name, have); err(`${path}/variants/${id}`, have.length ? `${id} has no look "${name}" (it has ${have.join(', ')})` : `${id} declares no looks (variants: in the diagram)`, d ? `did you mean "${d}"?` : undefined); }
     }
+    for (const id of Object.keys(s.grip ?? {})) { need(id, `${path}/grip/${id}`, 'thing'); if (pieces.has(id) && !(src.poses && Object.hasOwn(src.poses, id))) err(`${path}/grip/${id}`, `${id} takes no grip: only a holder does`); }
     if (Array.isArray(s.ants)) needAll(s.ants, `${path}/ants`, 'route');
     const rate = s.playbackRate ?? 1;
     const local = abs && !s.loop ? { at: abs.at - ms(s.trimBefore, 0) / (abs.rate * rate), rate: abs.rate * rate } : undefined;
@@ -293,6 +299,10 @@ export function bindMotion(drawing: CompiledScene | MotionSource, doc: MotionDoc
   /** the look each thing has in beat k (folds' own, from before the first) */
   const looked: Map<string, string>[] = [new Map()];
   for (const p of top.list) { const v = new Map(looked[looked.length - 1]); for (const [id, n] of Object.entries(p.s.variants ?? {})) v.set(id, n); looked.push(v); }
+  /** (0.50.0) each holder's grip after beat k (gripped[0]: the still's), and the ones any beat turns */
+  const gripped: Map<string, number>[] = [new Map(Object.entries(src.poses ?? {}))];
+  for (const p of top.list) { const v = new Map(gripped[gripped.length - 1]); for (const [id, x] of Object.entries(p.s.grip ?? {})) v.set(id, typeof x === 'number' ? x : x.to); gripped.push(v); }
+  const gripIds = [...new Set(top.list.flatMap(p => Object.keys(p.s.grip ?? {})))];
   /** how much a focus leaves of an id */
   const left = (f: Focus | undefined, id: string) => (!f || f.lit.includes(id) || f.always?.includes(id) || (f.scope === 'links' && pieces.has(id)) ? 1 : f.level ?? 0.12);
   /** an id's share in beat k (-1: before the first) */
@@ -421,6 +431,14 @@ export function bindMotion(drawing: CompiledScene | MotionSource, doc: MotionDoc
       for (const n of Object.keys(v)) if (v[n] <= 0) delete v[n];
       if (Object.keys(v).length) sum.variants[id] = v;
     }
+    // grips: from the beat before's to this beat's, over the beat's own time for it (default: from its start, 1200 ms, ease-in-out)
+    for (const id of gripIds) {
+      const was = gripped[Math.max(0, k)].get(id) ?? 0, now = gripped[k + 1].get(id) ?? was, x = k >= 0 ? top.list[k].s.grip?.[id] : undefined;
+      const o: Partial<GripTo> = typeof x === 'object' ? x : {}, over = Math.max(1, ms(o.duration, 1200));
+      const f = x === undefined || was === now ? 1 : clamp((T - top.list[k].start - ms(o.from, 0)) / over);
+      const v = f >= 1 ? now : f <= 0 ? was : mix(was, now, easeOf(o.easing, over, 'ease-in-out')(f));
+      if (r4(v) !== r4(gripped[0].get(id) ?? 0)) sum.poses[id] = r4(v);
+    }
     // highlights: the beat's come in with it, the one before's go out
     if (k >= 0) {
       const now = new Set(top.list[k].s.highlight ?? []), was = new Set(k > 0 && f < 1 ? top.list[k - 1].s.highlight ?? [] : []);
@@ -503,6 +521,9 @@ export function motionOfSteps(scene: CompiledScene): MotionDoc {
     const s: Sequence = { name: `step-${st.n}`, duration: st.duration, say: { title: st.heading, ...(st.caption ? { text: st.caption } : {}), ...(st.command ? { code: st.command } : {}) } };
     if (show.length) s.show = show;
     if (hide.length) s.hide = hide;
+    // (0.50.0) a step's grips, turned to in it
+    const grip = ((scene.raw.steps ?? [])[i] as { grip?: Sequence['grip'] } | undefined)?.grip;
+    if (grip && Object.keys(grip).length) s.grip = grip;
     // what a step doesn't touch dims, as on its page: the connectors and notes, or everything (the scene's `dim`)
     s.focus = scene.raw.dim === 'all' ? { lit: st.lit.filter(has), scope: 'all', level: 0.14 } : { lit: st.lit.filter(has), scope: 'links', level: 0.12, ...(free.length ? { always: free } : {}) };
     if (children.length) s.children = children;

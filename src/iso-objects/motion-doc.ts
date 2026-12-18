@@ -38,12 +38,17 @@ export interface Sequence {
   levels?: Record<string, number>;
   /** which of its looks a thing has from this beat on (cumulative, as show is); "" is its own */
   variants?: Record<string, string>;
+  /** (0.50.0) a holder's grip from this beat on (cumulative, as variants is), turned to it in the beat: a number (0 released to 1
+   *  clamped), or { to, from, duration, easing } (default: from the beat's start, over 1200 ms, ease-in-out) */
+  grip?: Record<string, number | GripTo>;
   /** the ramp from the beat before (what a CSS transition would do) */
   enter?: { fade: MotionTime; easing?: MotionEase };
   /** marching dashes: every connector shown, or these; a beat's own */
   ants?: boolean | string[];
   children?: MotionNode[]; layers?: MotionNode[]; series?: SeriesItem[];
 }
+/** (0.50.0) a grip turned to, and when: from ms into its beat, over duration, by easing */
+export interface GripTo { to: number; from?: MotionTime; duration?: MotionTime; easing?: MotionEase }
 export interface Transition { presentation: 'fade' | 'none'; timing: { linear: MotionTime } | { spring: SpringConfig & { duration?: MotionTime } } }
 export type SeriesItem = { sequence: Sequence } | { transition: Transition };
 export type MotionNode =
@@ -159,7 +164,7 @@ const KEYS: Record<string, string[]> = {
   sequence: [], series: [], layers: [], assemble: TIMING, disassemble: TIMING, travel: [...TIMING, 'each', 'hold', 'loop'], pulse: [...TIMING, 'loop'], ants: [...TIMING, 'speed', 'dash'],
   draw: [...TIMING, 'by', 'stagger'], type: TIMING, move: ['from', 'x', 'y', 'scale', 'opacity'], lift: [...TIMING, 'by', 'stagger', 'to', 'opacity'], focus: [...TIMING, 'fade'], highlight: [...TIMING, 'fade'], camera: TIMING,
 };
-const SEQ_KEYS = ['name', 'from', 'offset', 'duration', 'loop', 'playbackRate', 'trimBefore', 'say', 'show', 'hide', 'focus', 'highlight', 'levels', 'variants', 'enter', 'ants', 'children', 'layers', 'series'];
+const SEQ_KEYS = ['name', 'from', 'offset', 'duration', 'loop', 'playbackRate', 'trimBefore', 'say', 'show', 'hide', 'focus', 'highlight', 'levels', 'variants', 'grip', 'enter', 'ants', 'children', 'layers', 'series'];
 const isMap = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** What is wrong with a document's shape, each with its place (a JSON pointer). Its ids are bindMotion's to check. */
@@ -236,6 +241,16 @@ export function checkMotion(doc: unknown): MotionDiag[] {
     focus(v.focus, `${path}/focus`);
     if (v.levels !== undefined) { if (!isMap(v.levels)) err(`${path}/levels`, 'levels is a map: an id, and how much of it'); else for (const [k, x] of Object.entries(v.levels)) num(x, `${path}/levels/${k}`, { min: 0, max: 1 }); }
     if (v.variants !== undefined) { if (!isMap(v.variants)) err(`${path}/variants`, 'variants is a map: an id, and the name of its look'); else for (const [k, x] of Object.entries(v.variants)) if (typeof x !== 'string') err(`${path}/variants/${k}`, 'a look\'s name, or "" for its own'); }
+    if (v.grip !== undefined) {
+      if (!isMap(v.grip)) err(`${path}/grip`, 'grip is a map: a holder\'s id, and its grip (0 to 1) or { to, from, duration, easing }');
+      else for (const [k, x] of Object.entries(v.grip)) {
+        const q = `${path}/grip/${k}`;
+        if (!isMap(x)) { if (typeof x !== 'number') err(q, 'a grip, from 0 to 1, or { to, from, duration, easing }'); else num(x, q, { min: 0, max: 1 }); continue; }
+        keys(x, ['to', 'from', 'duration', 'easing'], q);
+        if (x.to === undefined) err(`${q}/to`, 'the grip it turns to'); else num(x.to, `${q}/to`, { min: 0, max: 1 });
+        time(x.from, `${q}/from`); time(x.duration, `${q}/duration`); ease(x.easing, `${q}/easing`);
+      }
+    }
     if (v.enter !== undefined) { if (!isMap(v.enter)) err(`${path}/enter`, 'enter is { fade }'); else { keys(v.enter, ['fade', 'easing'], `${path}/enter`); if (v.enter.fade === undefined) err(`${path}/enter/fade`, 'how long the fade is'); time(v.enter.fade, `${path}/enter/fade`); ease(v.enter.easing, `${path}/enter/easing`); } }
     if (v.ants !== undefined && typeof v.ants !== 'boolean') ids(v.ants, `${path}/ants`);
     for (const k of ['children', 'layers']) if (v[k] !== undefined) nodes(v[k], `${path}/${k}`);

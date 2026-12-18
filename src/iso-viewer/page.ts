@@ -47,7 +47,7 @@ export function stepData(c: Compiled): string {
         id: s.id, loop: s.raw.loop ?? true, dim: s.raw.dim ?? 'flows', vis: s.steps.vis,
         // (where a step's view goes is its document's camera)
         steps: steps.map(({ focus: _, ...st }) => ({ ...st, caption: md(st.caption) })),
-        assemble: s.assemble, grid: !!s.grid.show, source: motionSource(s), ...(doc ? { doc } : {}), ...(own ? { own } : {}),
+        assemble: s.assemble, grid: !!s.grid.show, source: motionSource(s), ...(doc ? { doc } : {}), ...(own ? { own } : {}), ...(s.rendered.poses ? { poses: s.rendered.poses } : {}),
       };
     }),
   });

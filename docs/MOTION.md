@@ -52,6 +52,7 @@ still; `{}` is the still. A host may make its own:
 | `tokens`, `pulses` | `{ route, at, color }` (a fraction along it); `{ x, y, rx, ry, opacity, color }` |
 | `outlines`, `variants` | rings: `{ id, points, opacity }`; the looks of things and how much of each (0 to 1) |
 | `marks`, `camera` | the step marks' and badges' `opacity`; the view, `[x, y, w, h]` |
+| `poses` | (0.50.0) by the id of a posed thing (a [holder](ASSETS.md#the-holder)): its pose, a holder's grip (0 to 1). `svgAt` and `paint` draw its parts again for it; at its still's pose, the still |
 | `morph` | a host's own (how far toward the 2D view): `svgAt` and `paint` draw the 3D view |
 
 ## A motion document
@@ -99,7 +100,7 @@ skipped }`, for an `<img>`, a manual or a site. Its CSS keyframes are sampled fr
 no script and nothing from outside. `prefers-reduced-motion` stops it at `rest`: `'still'` (the drawing as drawn, the default),
 `'start'`, `'end'` or a time in ms. Without a motion document it exports the scene's steps, as the page's player plays them. Things,
 connectors, labels, tokens, rings, the camera and the step marks move; what it doesn't play yet is named in `skipped` and drawn as
-in the still (`'looks'`, a look's crossfade; `'typed'`, typed labels; `'clips'`). `objects.animatedSvg(scene, timeline, options)` is
+in the still (`'looks'`, a look's crossfade; `'poses'`, a holder's grip; `'typed'`, typed labels; `'clips'`). `objects.animatedSvg(scene, timeline, options)` is
 the same for a compiled scene and any timeline.
 
 | In a beat (a `sequence` of the top series) | |
@@ -110,6 +111,7 @@ the same for a compiled scene and any timeline.
 | `highlight` | things ringed while it lasts |
 | `levels` | how much of a thing or a connector is there (0 to 1); `"*"`: every one not named |
 | `variants` | which of its [looks](#looks) a thing has from here on; `""`: its own |
+| `grip` | (0.50.0) a [holder](ASSETS.md#the-holder)'s grip from here on (cumulative, as `variants` is), turned to in the beat: `{ vice: 1 }`, or `{ vice: { to: 1, from, duration, easing } }` (default: from the beat's start, over 1200 ms, `ease-in-out`; a spring may go past and back). A step's `grip` is the same |
 | `enter` | `{ fade, easing }`: the ramp from the beat before |
 | `ants` | `true`, ids, or `false`: marching dashes; not said: the file's |
 | `children` | what moves: below |
@@ -145,6 +147,13 @@ const doc = objects.motion()
 `variants:` on a node or a region names other looks of it: its own keys (`role`, `ghost`, `label`, `sub`, `face`, `deco`), over what it is. A beat's
 `variants` switches to one, and `enter`'s fade crossfades. The box stays as it is, so nothing is laid out again. In a state it is
 `variants: { id: { look: 0 to 1 } }`.
+
+**Poses** (0.50.0). A look is another picture, crossfaded in the picture plane; a pose moves a thing's geometry. A posed
+thing (a [holder](ASSETS.md#the-holder), whose jaws turn through 90°) is drawn in parts by code that draws it again at any
+pose: each frame, `svgAt` and `paint` draw its parts again for the state's `poses: { id: grip }`, with the drawing's own
+colours (a self-contained drawing's too, in black and white as well). A beat's or a step's `grip` turns it, from the beat
+before's, over the beat's own time for it. A reader who asked for less motion sees each step as it ends, as the rest of the
+player shows it.
 
 ## On a page: `<isometric-diagram>`
 
@@ -183,7 +192,10 @@ did not load (isometric-stack.js, beside isometric-diagram.js)" in its place and
 once the file is there and it is loaded and drawn. (0.49.0) A third file, `isometric-block.js`, is the stack's part's own: it
 imports it the same way (`import('./isometric-block.js')`, literal, relative) the first time a show's building is a block
 (docs/STACK.md); serve and vendor all three side by side. Without it, a show with a block says "the block part did not load
-(isometric-block.js, beside isometric-stack.js)" and raises `isometric-error`. Write the text in a
+(isometric-block.js, beside isometric-stack.js)" and raises `isometric-error`. (0.50.0) A fourth, `isometric-holder.js`, is the
+[holder](ASSETS.md#the-holder)'s drawing and marks: the element imports it (`import('./isometric-holder.js')`, literal, relative) the
+first time a drawing has a holder in it, and draws it once it is there; without it, the drawing says "the holder's part did not load
+(isometric-holder.js, beside isometric-diagram.js)". Serve it beside the others. Write the text in a
 `<script type="text/yaml">`, or straight in the element with `&` and `<` escaped. It plays the scene's `motion`, or else its `steps`;
 a drawing with neither is drawn, and its file's own `ants:` march (0.19.0; before that only a motion's did).
 

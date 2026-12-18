@@ -12,6 +12,7 @@ import { assembly, type Assembly } from './assemble.ts';
 import type { Steps } from './steps.ts';
 import type { Placed, RawNote, RawScene, Theme } from './types.ts';
 import { colorRef } from '../iso-core/theme.ts';
+import { poseInside, poserOf, type PoseSpec, type PoseStyle } from './poses.ts';
 
 /** the colour role a region is drawn in: its own, else its kind's */
 export const regionRole = (cat: KindCatalog, r: { role?: string; kind: string }): string => r.role ?? regionKind(cat, r.kind)?.role!;
@@ -35,6 +36,10 @@ export interface RenderedScene {
   variants?: Record<string, string>;
   /** the looks each thing declares */
   looks?: Record<string, string[]>;
+  /** (0.50.0) the posed things (poses.ts), by id: what svgAt and paint draw them again from, for a state's `poses` */
+  poses?: Record<string, PoseSpec>;
+  /** (0.50.0) how a self-contained drawing's posed parts are painted (compile's resolveVars) */
+  poseStyle?: PoseStyle;
   /** the assemble intro's timeline */
   assembly: Assembly;
   /** callout pills in screen px, per step, for layout tests */
@@ -68,7 +73,23 @@ export function renderScene({ scene, layout, routes, steps, theme, id, gridStep 
   const flat = regions.filter(r => shapeOf(cat, r) !== 'walled' && shapeOf(cat, r) !== 'tunnel');
   // parents before children; siblings back to front
   const ordered = depthSort(flat.map(r => ({ box: r.box, r }))).map(x => x.r).sort((a, b) => depthOf(a) - depthOf(b));
-  for (const r of ordered) L.base += drawFlatRegion(k, cat, r, visAttr(r.id), gridStep);
+  // (0.50.0) a posed region: its parts, drawn by its kind's poser at its own pose (its base among the regions, the rest among
+  // the blocks); with no poser here, a plain block
+  const poses: Record<string, PoseSpec> = {}, bases = new Map<string, string>();
+  for (const r of flat) {
+    const R = r.region!, rk = regionKind(cat, R.kind);
+    if (rk?.shape !== 'posed') continue;
+    const P = poserOf(rk.poser), opts = ((R as unknown as Record<string, unknown>)[rk.poser ?? ''] ?? {}) as Record<string, unknown>;
+    const held = r.children.find(c => c.type === 'node' && (typeof opts.holds !== 'string' || c.id === opts.holds));
+    const spec: PoseSpec = { poser: rk.poser ?? '', id: r.id, scene: id, role: regionRole(cat, R), ...(R.ghost ? { ghost: true } : {}), ...(steps.vis[r.id] ? { vis: true } : {}), box: r.box, ...(held ? { held: held.box } : {}), opts, pose: P?.still?.(opts) ?? 0 };
+    poses[r.id] = spec;
+    for (const q of P ? P.draw(spec, spec.pose) : [{ part: 'block', layer: 'base' as const, box: r.box, cls: `blk k-${spec.role}`, svg: k.blockFaces(r.box) }]) {
+      for (const x of [q.box.x0, q.box.x1]) for (const y of [q.box.y0, q.box.y1]) for (const z of [q.box.z0, q.box.z1]) k.bounds.add(iso(x, y, z));
+      const svg = wrap(r.id, q.part, poseInside(spec, q));
+      if (q.layer === 'base') bases.set(r.id, (bases.get(r.id) ?? '') + svg); else { L.blocks.push({ box: q.box, svg }); obs.solids.push(silhouette(q.box)); }
+    }
+  }
+  for (const r of ordered) L.base += drawFlatRegion(k, cat, r, visAttr(r.id), gridStep, bases.get(r.id));
   for (const r of regions.filter(r => shapeOf(cat, r) === 'walled')) {
     for (const w of wallsOf(r)) obs.solids.push(silhouette(w));
     for (const [i, w] of wallsOf(r).entries()) L.blocks.push({ box: w, svg: wrap(r.id, `wall-${i + 1}`, tag('g', { class: `blk k-${regionRole(cat, r.region!)} wall${r.region!.ghost ? ' ghost' : ''}`, 'data-id': r.id, 'data-dim': '1', ...visAttr(r.id) }, k.blockFaces(w))) });
@@ -179,7 +200,7 @@ export function renderScene({ scene, layout, routes, steps, theme, id, gridStep 
     xmlns: 'http://www.w3.org/2000/svg', viewBox: vb.join(' '), role: 'img', 'aria-label': scene.aria ?? scene.title,
     'data-scene': id,
   }, tag('defs', {}, defs) + g('base', L.base) + g('floor', L.floor) + g('flows', L.flows) + g('blocks', blocks) + g('air', L.air) + g('labels', L.labels) + g('marks', L.marks) + g('badges', L.badges) + g('anim', ''));
-  return { svg, viewBox: vb, texts: k.texts, paths, warnings, callouts, assembly: assembly(layout, routes, vb) };
+  return { svg, viewBox: vb, texts: k.texts, paths, warnings, callouts, assembly: assembly(layout, routes, vb), ...(Object.keys(poses).length ? { poses } : {}) };
 }
 
 /** Floor grid lines on a region's top, hidden until the Grid button shows them. */
@@ -191,14 +212,14 @@ function gridLines(b: Box, step: number): string {
   return d.length ? tag('path', { class: 'grid', d: d.join('') }) : '';
 }
 
-function drawFlatRegion(k: Kernel, cat: KindCatalog, r: Placed, vis: Attrs, gridStep = 1): string {
+function drawFlatRegion(k: Kernel, cat: KindCatalog, r: Placed, vis: Attrs, gridStep = 1, base?: string): string {
   const R = r.region!, b = r.box, role = regionRole(cat, R), rk = regionKind(cat, R.kind), shape = rk?.shape;
   const attrs = { 'data-id': r.id, 'data-dim': '1', ...vis };
   let s = '';
   if (shape === 'cloud') s = tag('g', { class: `blk k-${role} cloud`, ...attrs }, drawCloud(k, b));
   else if (shape === 'zone') s = tag('g', { class: `zone k-${role}`, ...attrs }, k.poly([[b.x0, b.y0, b.z1], [b.x1, b.y0, b.z1], [b.x1, b.y1, b.z1], [b.x0, b.y1, b.z1]]));
-  else s = tag('g', { class: `blk k-${role}${R.ghost ? ' ghost' : ''}`, ...attrs }, k.blockFaces(b) + gridLines(b, gridStep));
-  s = wrap(r.id, 'block', s);
+  else if (base === undefined) s = tag('g', { class: `blk k-${role}${R.ghost ? ' ghost' : ''}`, ...attrs }, k.blockFaces(b) + gridLines(b, gridStep));
+  s = base ?? wrap(r.id, 'block', s);
   const style = R['label-style'] ?? rk?.labelStyle;
   if (R.label && style !== 'none') {
     if (style === 'face') {

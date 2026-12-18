@@ -1,7 +1,7 @@
 // Steps: resolve the YAML's step references (routes, nodes, step ids) into the data the player runs on.
 
 import { iso, type P3 } from '../iso-core/kernel.ts';
-import { nodeKind } from './kinds.ts';
+import { nodeKind, regionKind } from './kinds.ts';
 import { didYouMean, type Diag } from '../iso-core/errors.ts';
 import type { Layout, Located } from './place.ts';
 import type { Routed } from './route.ts';
@@ -15,6 +15,8 @@ export interface RawStep {
   say?: { at: string | number[]; text: string; kind?: string; dx?: number; dy?: number; anchor?: 'start' | 'middle' | 'end' }[];
   mark?: { on?: string; at?: number[] }[];
   badge?: boolean | string | number[]; duration?: 'auto' | number;
+  /** (0.50.0) a holder's grip from this step on, turned to in it: a number, or { to, from, duration, easing } (ms) */
+  grip?: Record<string, unknown>;
 }
 
 export interface Token { route: string; kind: string; color: string }
@@ -155,6 +157,12 @@ export function resolveSteps(scene: RawScene, scenePath: string, layout: Layout,
         const v = vis[id] ?? (vis[id] = Array(N).fill(!val));
         for (let j = i; j < N; j++) v[j] = val;
       });
+    }
+    for (const id of Object.keys(s.grip ?? {})) {
+      const p = layout.byId.get(id);
+      if (!p) err(`${path}/grip/${id}`, `unknown id "${id}"` + dym(id, layout.byId.keys()));
+      else if (regionKind(layout.catalog, p.region?.kind)?.shape !== 'posed') err(`${path}/grip/${id}`, `"${id}" takes no grip: only a holder does`);
+      else lit.add(id);
     }
     (s.say ?? []).forEach((c, ci) => {
       let X: number, Y: number;

@@ -125,20 +125,21 @@ regions:
 
 | Key | | |
 |---|---|---|
-| `id`, `kind` | required | Kinds: `slab`, `pad`, `vm`, `platform`, `fence`, `cloud`, `zone`, `tunnel` (pictures in [ASSETS.md](ASSETS.md#region-kinds)). |
+| `id`, `kind` | required | Kinds: `slab`, `pad`, `vm`, `platform`, `fence`, `cloud`, `zone`, `tunnel`, `holder` (pictures in [ASSETS.md](ASSETS.md#region-kinds)). |
 | `label` | | Its name, drawn as the kind does (front face, floor, side). |
 | `label-style` | | `face`, `face-right`, `floor` or `none`, to override. |
 | `role` | | Colour role (each kind has one). |
 | `size` | | `[w, d]` or `[w, d, h]`. Without it, the region fits its contents plus `padding`. |
 | `ghost` | | Draw it as a dashed outline: not there yet, out of reach, or stopped. |
-| `padding` | | Room around the contents when fitting. Defaults: slab 1.2, fence 0.7, vm and platform 0.6, pad 0.6, cloud 0.8. |
-| `height` | | Thickness or wall height. Defaults: slab top at 0.35, pad 0.2, vm 0.45, platform 0.7, fence walls 0.8. |
+| `padding` | | Room around the contents when fitting. Defaults: slab 1.2, fence 0.7, vm and platform 0.6, pad 0.6, cloud 0.8, holder 1.4. |
+| `height` | | Thickness or wall height. Defaults: slab top at 0.35, pad 0.2, vm 0.45, platform 0.7, fence walls 0.8, holder 1.4. |
 | `z` | | Lift above the floor it stands on (tunnels float at 0.2). |
 | `flow` | | `row`, `column` or `grid` for its contents. |
 | `gate` | fence only | `side` (required: n, e, s, w), `at` (0–1 along the wall, default 0.5), `width` (default 2), `height`, `node` (a node id: the fence puts that node in the gap). |
 | `motion` | | How it, and what it holds, arrives and leaves. See [MOTION.md](MOTION.md). |
 | `variants` | | Other looks of it, by name, for a motion to switch to: `{ asleep: { role, ghost, label, sub } }`. See [MOTION.md](MOTION.md#looks). |
 | `around` | tunnel only | Route ids: the tunnel lights with those routes. |
+| `holder` | holder only | (0.50.0) `{ grip, jaw, action, ring, axle, frame, holds }`: its jaws, how they move, and its grip in the still (0 released to 1 clamped). See [ASSETS.md](ASSETS.md#the-holder). |
 | `nodes`, `regions` | | Contents. Their `at` is relative to this region's corner. |
 | placement keys | | As for nodes, [below](#placement). |
 | `appears`, `disappears` | | A step id or number. |
@@ -274,6 +275,7 @@ steps:
 | `mark` | | Red ✕ marks: `{ on: route }` (at its end) or `{ at: [x, y, z] }`. |
 | `badge` | with `badges: true` | `false`, a route or node id, or a point `[x, y, z]` (default: the middle of the first animated route). |
 | `duration` | | Milliseconds, or `auto` (from the caption's length: 5.6 to 12.5 s). |
+| `grip` | | (0.50.0) A holder's grip from this step on, turned to in the step: `{ vice: 1 }`, or `{ vice: { to: 1, from, duration, easing } }` (ms; by default from the step's start, over 1200 ms, `ease-in-out`; an easing is a name or `{ spring: { mass, damping, stiffness } }`, which may go past and back). See [ASSETS.md](ASSETS.md#the-holder). |
 
 A step lights what it animates (and their ends), what it pulses, what it highlights, the regions around them, and
 tunnels around its routes; the rest dims. With `dim: all`, nodes and regions dim too.

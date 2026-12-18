@@ -15,6 +15,9 @@
 // it is the same player, so nothing about it changes but its size.
 
 import { compile, type Compiled, type CompiledScene } from '../iso-systems/compile.ts';
+import { registerPoser } from '../iso-objects/poses.ts';
+import { resolveSvg } from '../iso-objects/resolve.ts';
+import { paintMono } from '../iso-objects/mono-paint.ts';
 import { iso } from '../iso-core/kernel.ts';
 import { bindAnts } from '../iso-objects/bind-ants.ts';
 import { bindMotion, motionOfSteps, type BeatInfo, type Timeline } from '../iso-objects/timeline.ts';
@@ -65,6 +68,14 @@ const loadStack = (): Promise<StackPart> => (loading ??= import('./isometric-sta
   m.registerAgentMarks(agentMarks);
   stackSheet = new CSSStyleSheet(); stackSheet.replaceSync(m.STACK_CSS); S = m; return m;
 }, e => { loading = undefined; throw e; }));
+// (0.50.0) the holder's part (isometric-holder.ts: its poser and marks), loaded the first time a drawing has a holder in it; it
+// registers with this script's engine
+let holderLoading: Promise<void> | undefined, holderHere = false;
+const loadHolder = (): Promise<void> => (holderLoading ??= import('./isometric-holder.ts').then(m => {
+  m.provide({ registerPoser, registerMarks: register, resolveSvg, paintMono }); holderHere = true;
+}, e => { holderLoading = undefined; throw e; }));
+/** whether a drawing's text has a holder in it */
+const holds = (t: string) => /\bkind\s*:\s*["']?holder\b/.test(t);
 /** the element's sheets: the player's, and while it shows a stack, the stack's */
 const sheets = (stack: boolean): CSSStyleSheet[] => (stack && stackSheet ? [sheet!, stackSheet] : [sheet!]);
 
@@ -243,6 +254,11 @@ export class IsometricDiagram extends Base {
     if (this.#kind === 'stack' || this.#kind === 'picture') this.#end();
     this.#adopt('');
     this.#kind = 'source';
+    // (a holder's part first, the first time a drawing has one)
+    if (!holderHere && (holds(this.source) || (this.hasAttribute('compare') && holds(this.sourceBefore)))) {
+      loadHolder().then(() => this.#later(), e => this.#problem(new Error(`the holder's part did not load (isometric-holder.js, beside isometric-diagram.js): ${(e as Error).message}`)));
+      return;
+    }
     if (this.hasAttribute('compare')) { this.#drawCompare(mode); return; }
     let drawn: { c: Compiled; s: CompiledScene; tl?: Timeline; steps: boolean };
     try { drawn = read(this.source, this.theme, mode, this.getAttribute('scene'), this.#motion, this.getAttribute('treatment')); } catch (e) {

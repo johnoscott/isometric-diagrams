@@ -39,7 +39,7 @@ Use with `asset: NAME` on a node. Add decorations to any box-shaped asset with `
 | Decoration | Where | Example |
 |---|---|---|
 | `terminal` or `terminal: N` | N lines (1–8, default 3) on the front-left face | `deco: [terminal: 4]` |
-| `icon: NAME` | An icon the host registers (`objects.registerMarks`), laid flat on the top face; none is built in (0.9.0). A name nothing registered draws a dashed placeholder, and the compile warns | `deco: [icon: NAME]` |
+| `icon: NAME` | An icon the host registers (`objects.registerMarks`), laid flat on the top face; none is built in (0.9.0), but the holder brings [its marks](#its-marks) (0.50.0). A name nothing registered draws a dashed placeholder, and the compile warns | `deco: [icon: NAME]` |
 | `envelope` | An envelope on top | `deco: [envelope]` |
 | `bubble` | A chat bubble on top | `deco: [bubble]` |
 | `file-lines` | Two lines of text on top | `deco: [file-lines]` |
@@ -61,6 +61,68 @@ Use with `kind:` on a region. A region without `size` grows to fit what is in it
 | `cloud` | ![cloud](img/assets/region-cloud.png) | 0.2 | On the floor | An area of the internet or a hosted service. |
 | `zone` | ![zone](img/assets/region-zone.png) | flat | On the floor | A tinted area with a dashed edge: grouping without a surface. |
 | `tunnel` | ![tunnel](img/assets/region-tunnel.png) | 0.8, lifted by `z` | Along its side | A translucent tube, such as a Tailscale tunnel. `around: [route ids]` lights it with those routes. |
+| `holder` | ![holder](img/assets/region-holder.png) | 1.4, a thick platform | On its front face | (0.50.0) A platform that holds what stands on it between two jaws, and lets it go: [the holder](#the-holder). Padding 1.4. |
+
+## The holder
+
+(0.50.0) A `holder` region holds the node in it (its first, or the one `holds` names) between two jaws. Each jaw lies flush in
+a slot in the platform's top, hinged on an axle at the floor along its edge next to what is held, in two halves with a gap;
+a half ring centred on the axle turns with it through the gap, its bands counted from its leading end so that it reads as
+spinning, and grows at its hidden tail as it clamps. Its **grip** goes from 0 (released: the jaws flat in the floor) to 1
+(clamped: up against what is held). A clear frame stands flush on the held thing's front face. What is under the floor
+shows only through the slots.
+
+```yaml
+regions:
+  - id: vice
+    kind: holder
+    label: HOLDER
+    holder: { grip: 0, jaw: serrated }      # every option below is optional
+    nodes:
+      - { id: box, asset: block, size: [2.6, 2.6, 1.8], label: A box }
+steps:
+  - { heading: Empty, hide: [box] }
+  - { heading: A box arrives, show: [box] }
+  - { heading: Clamped, grip: { vice: { to: 1, duration: 1400 } } }
+  - { heading: Released, grip: { vice: 0 } }     # the hold lets go first,
+  - { heading: The box leaves, hide: [box] }     # and only then can it leave
+```
+
+| `holder:` | Default | |
+|---|---|---|
+| `grip` | 0 | Its grip in the still, 0 to 1. Steps and motions turn it from there. |
+| `jaw` | `serrated` | `serrated` (sawtooth ridges), `square` (flat-topped teeth), `studs` (small pyramids), `pads` (a rubber pad on each half), `wedge` (thick at the hinge), `comb` (separate tines, no plate). |
+| `action` | `hinge` | `hinge`: each jaw turns up through 90° on its axle, driven by its ring. `rise`: the jaws stand in their slots and rise out of the floor. `rise-close`: they rise a little way out, then slide in, as a bench vice does. `slide`: they stand on the floor and slide in from either side (as far out as the platform has room for). Only `hinge` has the ring and the axle. |
+| `ring` | `{ inner: 0.14, outer: 1.2, released: 180, clamped: 220 }` | The half ring's radii (grid units; `outer` defaults to the jaw's height) and how far round it runs, in degrees, released and clamped. |
+| `axle` | 0 | The axle's height: 0 is the floor. |
+| `frame` | `rows` | The clear pane on the held thing's front: with two rows at its bottom (`rows`), `plain`, or `none`. |
+| `holds` | the first node | The node it holds, by id. |
+
+The jaws are as long as the held thing is deep (less 0.35) and up to 1.2 high (two thirds of its height). A step's or a
+beat's `grip` turns it: a number, or `{ to, from, duration, easing }`, from where the step before left it
+([FORMAT.md](FORMAT.md#steps), [MOTION.md](MOTION.md#a-motion-document)). A sprung comb is `jaw: comb`, `action: rise`, and a grip turned
+with `easing: { spring: { damping: 7 } }`: a spring goes past and back. A holder is drawn in parts (its
+platform, each jaw with its ring, the frame), so that what it holds is drawn between its jaws; each frame of a motion draws
+the parts again, at that moment's grip (`poses` in a state, [MOTION.md](MOTION.md#states)).
+[examples/holder/holder.yaml](../examples/holder/holder.yaml) shows every jaw, action and mark.
+
+The holder is drawn by `src/iso-systems/holder.ts`; loading `src/iso-systems/holder-register.ts` registers it, as the command,
+the package, Remotion and `renderSvg` do. `<isometric-diagram>` imports it as `isometric-holder.js`, the first time a drawing has
+a holder in it. A program that loads neither (the space editor) draws a holder as a plain block.
+
+Limits: the parts are sorted by their boxes, so a holder holds one thing; something else standing on its platform may be drawn
+out of order with the jaws. `renderAnimatedSvg` draws a holder as in its still. Claws that hook over the held thing (a study's
+sixth motion) are not an action: a hook over its top can't be drawn both behind and in front of it as one part.
+
+### Its marks
+
+Loading the holder registers marks any drawing may use (`deco: [{ icon: NAME }]`, `face: NAME`):
+
+| Name | What it is |
+|---|---|
+| `jaw-STYLE-a`, `jaw-STYLE-b` | A jaw's teeth on a plain block: `-a` behind what it grips (its gripping side +x), `-b` in front (only what rises over its top shows). Styles: `serrated`, `blocks`, `knurl`, `claws`, `pads`, `grooves`. |
+| `vice-screw` | A vice's screw out of the block's +x face, with a cross handle. |
+| `frame-rows` | A frame's two rows (a rule, and a bar with a line and a light): an icon on a block's front face, or a screen's `face`. |
 
 ## Colour roles
 

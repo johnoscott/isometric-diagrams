@@ -2,6 +2,7 @@
 // The components (a peer's, React's) are a mapping over this. An app on the layers.
 
 import { compile, type Compiled, type CompiledScene } from '../iso-systems/compile.ts';
+import '../iso-systems/holder-register.ts';
 import { bindMotion, motionOfSteps, transitionAt, transitionMs, type Cue, type Timeline } from '../iso-objects/timeline.ts';
 import { ARIMO } from '../iso-core/arimo.ts';
 import { msOf, type MotionDoc, type Transition } from '../iso-objects/motion-doc.ts';

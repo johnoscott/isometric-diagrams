@@ -18,6 +18,7 @@ import { systems } from '../iso-systems/catalog.ts';
 import { legend, md } from '../iso-viewer/page.ts';
 import { regionRole } from '../iso-objects/scene.ts';
 import { themeCss } from '../iso-core/theme.ts';
+import '../iso-systems/holder-register.ts';
 
 export interface ProofOpts {
   /** the live page the frames link to (e.g. NAME.live.html); none: no links */

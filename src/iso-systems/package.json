@@ -1,6 +1,6 @@
 {
-  "//": "iso-systems: validate.ts registers the format's words with the schema messages when it loads; nothing else has side effects.",
+  "//": "iso-systems: validate.ts registers the format's words with the schema messages when it loads, and holder-register.ts the holder; nothing else has side effects.",
   "type": "module",
   "private": true,
-  "sideEffects": ["./validate.ts"]
+  "sideEffects": ["./validate.ts", "./holder-register.ts"]
 }

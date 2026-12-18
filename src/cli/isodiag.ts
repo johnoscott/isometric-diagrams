@@ -9,6 +9,11 @@ import { renderPage } from '../iso-viewer/page.ts';
 import { stillsIn } from './stills.ts';
 import { playerScript } from '../iso-viewer/bundle.ts';
 import { renderProof } from '../proof/proof.ts';
+import '../iso-systems/holder-register.ts';
+import type { Compiled } from '../iso-systems/compile.ts';
+
+/** (0.50.0) the page's player: with the holder's poser when a scene has a holder */
+export const runtimeFor = (c: Compiled): string => playerScript(c.scenes.some(s => s.rendered.poses) ? { also: [fileURLToPath(new URL('../iso-systems/holder-register.ts', import.meta.url))] } : {});
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -65,7 +70,7 @@ function main(argv: string[]) {
     if (!c.ok) { console.error(`${basename(file)}: not built, ${errors} error(s)`); process.exit(1); }
     const oi = rest.indexOf('-o');
     const out = oi >= 0 ? rest[oi + 1] : file.replace(/\.ya?ml$/, '') + '.html';
-    writeFileSync(out, renderPage(c, { runtime: playerScript() }));
+    writeFileSync(out, renderPage(c, { runtime: runtimeFor(c) }));
     console.error(`wrote ${out}`);
     return;
   }
@@ -75,7 +80,7 @@ function main(argv: string[]) {
     const out = oi >= 0 ? rest[oi + 1] : file.replace(/\.ya?ml$/, '') + '.proof.html';
     // the live page the frames link to, beside the sheet
     const live = out.replace(/(\.proof)?\.html$/, '') + '.live.html';
-    writeFileSync(live, renderPage(c, { runtime: playerScript() }));
+    writeFileSync(live, renderPage(c, { runtime: runtimeFor(c) }));
     writeFileSync(out, renderProof(c, { liveHref: basename(live), withIntro: rest.includes('--with-intro'), fileName: basename(file) }));
     console.error(`wrote ${out} (and ${live})`);
     return;

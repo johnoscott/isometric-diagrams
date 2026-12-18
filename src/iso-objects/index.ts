@@ -21,6 +21,8 @@ export type { Edge, Piece, Assembly } from './assemble.ts';
 export { ASSEMBLE_STYLES, DISASSEMBLE_STYLES, MOTION_ORDERS, MOTION_EASINGS, motionModel, motionOrder, planOf, assemble, disassemble, alongPath, svgAt, paint, introSvg, animatedSvg } from './motion.ts';
 export type { AssembleStyle, DisassembleStyle, MotionOrder, MotionEasing, Direction, PieceMotion, AssembleOptions, DisassembleOptions, PlanOptions, MotionPiece, MotionModel, MotionPlan, ScenePlan, SceneState, ItemState, LabelState, RouteState, AnimatedSvg, AnimatedSvgOptions } from './motion.ts';
 export { drawLooks } from './looks.ts';
+export { registerPoser, poserOf, poseInside, posedInsides } from './poses.ts';
+export type { PoseSpec, PosedPart, PoseStyle, Poser, PoseStyler } from './poses.ts';
 export { withAnts, antsOf, antDash, ANTS_CSS, ANT_SPEED, ANT_DASH, ANT_STILL } from './ants.ts';
 export type { AntsOptions } from './ants.ts';
 export { motion, MotionBuilder, SeriesBuilder, NodesBuilder } from './motion-builder.ts';

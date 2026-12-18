@@ -25,6 +25,8 @@ export const TOUCHES: [RegExp, string[]][] = [
   [/^src\/iso-viewer\/(dual-view|morph|flat-view)/, ['dual-view', 'flat-perf', 'boxes']],
   // the foundation: layout, drawing and reading are there, and a narrow guess misses what stands on it
   [/^src\/(iso-core|iso-objects)\//, ['*']],
+  // (0.50.0) the holder: its drawing, its part of the element, and the pages that play its grip
+  [/^src\/(iso-systems\/holder|player\/isometric-holder)/, ['holder', 'holder-chrome', 'dist-iso']],
   [/^src\/iso-systems\//, ['motion', 'player', 'page-player', 'isometric-diagram', 'render', 'grid-assemble', 'focus', 'ants-chrome', 'timeline-chrome', 'boxes', 'dual-view']],
   // (0.49.0) a stack's geometry, drawing or live parts: the stack's own Chrome tests too (a floor's slide was a constant there)
   // (0.49.2) and its Node tests (the show's frames, the objects, the drawing): a unit test missed by a Chrome-only pick went red

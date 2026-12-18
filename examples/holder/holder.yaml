@@ -1,0 +1,257 @@
+# The holder (docs/ASSETS.md): a platform that holds a box between two jaws, and its grip as a pose that steps and
+# motions turn. Each jaw shape on the hinged mechanism, each other action, and the cycle as a motion document.
+#   node bin/isodiag.mjs build examples/holder/holder.yaml -o holder.html
+isodiag: 1
+title: The holder
+lede: A platform that holds what stands on it between two jaws. Its grip goes from 0 (released, the jaws flat in the floor) to 1 (clamped), and steps and motions turn it.
+scenes:
+  - id: jaw-serrated
+    title: "Jaws: Serrated"
+    caption: "Sawtooth ridges across the face, front to back: the default."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { jaw: serrated, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: jaw-square
+    title: "Jaws: Square teeth"
+    caption: "Flat-topped ridges with gaps between them."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { jaw: square, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: jaw-studs
+    title: "Jaws: Studs"
+    caption: "A grid of small pyramids."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { jaw: studs, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: jaw-pads
+    title: "Jaws: Rubber pads"
+    caption: "A soft pad on each half of the face: a grip that holds without biting."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { jaw: pads, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: jaw-wedge
+    title: "Jaws: Wedge"
+    caption: "Thick at the hinge and thin at the top, with serrated ridges."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { jaw: wedge, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: jaw-comb
+    title: "Jaws: Comb"
+    caption: "No plate: separate tines that rise together."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { jaw: comb, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: action-rise
+    title: "Action: Rise"
+    caption: "The jaws stand upright in their slots and rise straight out of the floor."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { action: rise, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: action-rise-close
+    title: "Action: Rise, then close"
+    caption: "The jaws rise a little way out, then slide in to grip, as a bench vice does."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { action: rise-close, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: action-slide
+    title: "Action: Slide"
+    caption: "The jaws stand on the floor and slide in from either side."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { jaw: wedge, action: slide, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: ease-in-out, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: action-comb-sprung
+    title: "Action: A sprung comb"
+    caption: "A comb that rises out of the floor with a spring: a little past, and back."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { jaw: comb, action: rise, grip: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    steps:
+      - { heading: Empty and released, caption: The jaws lie flat in the floor., hide: [box], duration: 2000 }
+      - { heading: A box arrives, show: [box], duration: 2000 }
+      - { heading: Clamped, caption: The jaws turn up against it., grip: { vice: { to: 1, duration: 1400, easing: { spring: { damping: 7, stiffness: 90 } }, } }, duration: 2600 }
+      - { heading: Held, duration: 2000 }
+      - { heading: Released, caption: The hold lets go first., grip: { vice: { to: 0, duration: 1400 } }, duration: 2600 }
+      - { heading: The box leaves, caption: Only then can it leave., hide: [box], duration: 2000 }
+  - id: cycle
+    title: "The cycle, as a motion"
+    caption: "The scene's own motion document turns the grip in its beats; the hold releases before the box leaves."
+    regions:
+      - id: vice
+        kind: holder
+        label: HOLDER
+        holder: { grip: 0, ring: { inner: 0.14, outer: 1.2, released: 180, clamped: 220 }, axle: 0 }
+        nodes:
+          - { id: box, asset: block, role: blue, size: [2.6, 2.6, 1.8], deco: [{ terminal: 4 }], label: A box }
+    motion:
+      series:
+        - sequence: { name: empty, say: { title: Empty and released }, hide: [box], duration: 1s }
+        - sequence: { name: arrives, say: { title: A box arrives }, show: [box], enter: { fade: 600 }, duration: 1s }
+        - sequence: { name: clamp, say: { title: Clamped }, grip: { vice: { to: 1, duration: 1.4s } }, duration: 1.6s }
+        - sequence: { name: held, say: { title: Held }, duration: 1.6s }
+        - sequence: { name: release, say: { title: Released }, grip: { vice: { to: 0, duration: 1.4s } }, duration: 1.6s }
+        - sequence: { name: leaves, say: { title: The box leaves }, hide: [box], enter: { fade: 600 }, duration: 1s }
+  - id: shapes
+    title: "The six jaw shapes, half clamped"
+    caption: "Each holder's `grip: 0.6` in the still: serrated, square teeth, studs, rubber pads, wedge and comb."
+    flow: grid
+    regions:
+      - { id: h-serrated, kind: holder, label: SERRATED, holder: { jaw: serrated, grip: 0.6, frame: none }, nodes: [{ id: b-serrated, asset: block, role: blue, size: [2.2, 2.2, 1.5] }] }
+      - { id: h-square, kind: holder, label: SQUARE TEETH, holder: { jaw: square, grip: 0.6, frame: none }, nodes: [{ id: b-square, asset: block, role: blue, size: [2.2, 2.2, 1.5] }] }
+      - { id: h-studs, kind: holder, label: STUDS, holder: { jaw: studs, grip: 0.6, frame: none }, nodes: [{ id: b-studs, asset: block, role: blue, size: [2.2, 2.2, 1.5] }] }
+      - { id: h-pads, kind: holder, label: RUBBER PADS, holder: { jaw: pads, grip: 0.6, frame: none }, nodes: [{ id: b-pads, asset: block, role: blue, size: [2.2, 2.2, 1.5] }] }
+      - { id: h-wedge, kind: holder, label: WEDGE, holder: { jaw: wedge, grip: 0.6, frame: none }, nodes: [{ id: b-wedge, asset: block, role: blue, size: [2.2, 2.2, 1.5] }] }
+      - { id: h-comb, kind: holder, label: COMB, holder: { jaw: comb, grip: 0.6, frame: none }, nodes: [{ id: b-comb, asset: block, role: blue, size: [2.2, 2.2, 1.5] }] }
+  - id: marks
+    title: "The marks"
+    caption: "Jaw teeth painted on plain blocks (icon `jaw-STYLE-a` behind, `jaw-STYLE-b` in front), a vice screw, and a frame's rows on a screen."
+    regions:
+      - id: m-serrated
+        kind: pad
+        label: SERRATED
+        flow: row
+        nodes:
+          - { id: serrated-a, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-serrated-a }] }
+          - { id: serrated-b, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-serrated-b }, { icon: vice-screw }], right-of: serrated-a, gap: 2.7 }
+      - id: m-blocks
+        kind: pad
+        label: BLOCKS
+        flow: row
+        nodes:
+          - { id: blocks-a, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-blocks-a }] }
+          - { id: blocks-b, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-blocks-b }, { icon: vice-screw }], right-of: blocks-a, gap: 2.7 }
+      - id: m-knurl
+        kind: pad
+        label: KNURL
+        flow: row
+        nodes:
+          - { id: knurl-a, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-knurl-a }] }
+          - { id: knurl-b, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-knurl-b }, { icon: vice-screw }], right-of: knurl-a, gap: 2.7 }
+      - id: m-claws
+        kind: pad
+        label: CLAWS
+        flow: row
+        nodes:
+          - { id: claws-a, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-claws-a }] }
+          - { id: claws-b, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-claws-b }, { icon: vice-screw }], right-of: claws-a, gap: 2.7 }
+      - id: m-pads
+        kind: pad
+        label: PADS
+        flow: row
+        nodes:
+          - { id: pads-a, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-pads-a }] }
+          - { id: pads-b, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-pads-b }, { icon: vice-screw }], right-of: pads-a, gap: 2.7 }
+      - id: m-grooves
+        kind: pad
+        label: GROOVES
+        flow: row
+        nodes:
+          - { id: grooves-a, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-grooves-a }] }
+          - { id: grooves-b, asset: block, role: grey, size: [0.45, 2.25, 1.05], deco: [{ icon: jaw-grooves-b }, { icon: vice-screw }], right-of: grooves-a, gap: 2.7 }
+      - id: m-frame
+        kind: pad
+        label: FRAME
+        nodes:
+          - { id: pane, asset: screen, face: frame-rows, label: frame-rows }

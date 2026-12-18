@@ -4,10 +4,9 @@
 import { createServer, type ServerResponse } from 'node:http';
 import { watch, existsSync } from 'node:fs';
 import { resolve, dirname, basename } from 'node:path';
-import { compileFile } from './isodiag.ts';
+import { compileFile, runtimeFor } from './isodiag.ts';
 import { formatDiags } from '../iso-core/errors.ts';
 import { renderPage } from '../iso-viewer/page.ts';
-import { playerScript } from '../iso-viewer/bundle.ts';
 import { esc } from '../iso-core/kernel.ts';
 
 const CLIENT = `<style>
@@ -45,7 +44,7 @@ export function dev(file: string, port = 4173) {
       return;
     }
     problems = text ? { kind: 'warn', text } : null;
-    html = renderPage(c, { runtime: playerScript(), extraBody: CLIENT });
+    html = renderPage(c, { runtime: runtimeFor(c), extraBody: CLIENT });
     console.error(`${new Date().toLocaleTimeString()}  built ${basename(file)}: ${c.scenes.length} scene(s)` + (text ? `, warnings:\n${text}` : ''));
     if (!first) send('reload', {});
   }

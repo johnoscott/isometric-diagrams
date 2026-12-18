@@ -156,7 +156,7 @@
       "allOf": [{ "$ref": "#/$defs/placement" }],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "kind": { "enum": ["slab", "pad", "fence", "vm", "cloud", "zone", "platform", "tunnel"] },
+        "kind": { "enum": ["slab", "pad", "fence", "vm", "cloud", "zone", "platform", "tunnel", "holder"] },
         "label": { "type": "string" },
         "label-style": { "enum": ["face", "face-right", "floor", "none"] },
         "ghost": { "type": "boolean", "description": "drawn as a dashed outline: not there yet, out of reach, or stopped" },
@@ -179,6 +179,7 @@
           }
         },
         "around": { "type": "array", "items": { "$ref": "#/$defs/id" }, "description": "tunnel: routes it wraps" },
+        "holder": { "type": "object", "description": "holder: { grip, jaw, action, ring, axle, frame, holds }: its jaws, how they move and its grip in the still (docs/ASSETS.md); its holder module checks them" },
         "regions": { "type": "array", "items": { "$ref": "#/$defs/region" } },
         "motion": { "$ref": "#/$defs/motion" },
         "variants": { "$ref": "#/$defs/variants" },
@@ -345,7 +346,8 @@
           }
         },
         "badge": { "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/id" }, { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 }], "description": "false, a route or node id, or a grid point [x, y, z]" },
-        "duration": { "anyOf": [{ "const": "auto" }, { "type": "integer", "minimum": 500 }] }
+        "duration": { "anyOf": [{ "const": "auto" }, { "type": "integer", "minimum": 500 }] },
+        "grip": { "type": "object", "description": "a holder's grip from this step on, turned to in it: { id: 0 to 1 }, or { id: { to, from, duration, easing } } (checked as a motion beat's grip)" }
       }
     }
   }

@@ -26,6 +26,8 @@ export const REGION_KINDS: Record<string, RegionKind> = {
     shape: 'tunnel', pad: 0, z: [0, 0.8], floor: false, role: 'socket', labelStyle: 'none',
     legend: { label: 'Tailscale tunnel', swatch: 'border-color:hsl(205 70% 50%);border-top-width:9px;opacity:.35', box: false, auto: false },
   },
+  // (0.50.0) a thick platform that holds what stands on it in two jaws (holder.ts draws it, where that is loaded)
+  holder: { shape: 'posed', poser: 'holder', pad: 1.4, z: [0, 1.4], floor: true, role: 'pad', labelStyle: 'face' },
 };
 
 export const systems: KindCatalog = { regions: REGION_KINDS, nodes: NODE_ASSETS, defaultNode: 'block' };

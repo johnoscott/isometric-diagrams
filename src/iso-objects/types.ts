@@ -42,6 +42,8 @@ export interface RawRegion extends RawPlacement {
   role?: string; size?: number[]; padding?: number; height?: number; z?: number; flow?: Flow;
   gate?: RawGate; around?: string[]; regions?: RawRegion[]; nodes?: RawNode[]; motion?: RawMotion;
   variants?: Record<string, RawVariant>;
+  /** (0.50.0) a holder's options (the systems pack's posed kind: docs/ASSETS.md) */
+  holder?: Record<string, unknown>;
 }
 export interface RawNote {
   floor?: string; face?: string; label?: string; sub?: string; at?: number[]; on?: string; kind?: string;

@@ -13,6 +13,7 @@ import type { Placed, RawMotion } from './types.ts';
 import { iso } from '../iso-core/kernel.ts';
 import { offscreen, type Assembly } from './assemble.ts';
 import { polyBounds, silhouette, type Rect } from './labels.ts';
+import { posedInsides } from './poses.ts';
 
 export const ASSEMBLE_STYLES = ['edge', 'drop', 'rise', 'fly', 'pop', 'scatter', 'build', 'fade'] as const;
 export const DISASSEMBLE_STYLES = ['explode', 'lift-off', 'sink', 'scatter', 'fly-out', 'collapse', 'fade', 'reverse'] as const;
@@ -168,6 +169,8 @@ export interface SceneState {
   routes?: Record<string, RouteState>;
   /** by the id of a thing: how much of each of its looks is there (the rest is its own), 0 to 1 */
   variants?: Record<string, Record<string, number>>;
+  /** (0.50.0) by the id of a posed thing (poses.ts: a holder): its pose (a holder's grip, 0 to 1), its parts drawn again for it */
+  poses?: Record<string, number>;
   /** the step marks' and badges' layers */
   marks?: { opacity: number };
   /** a token on a connector, a fraction (0 to 1) of the way along it */
@@ -469,7 +472,7 @@ function insides(svg: string): Map<string, [number, number]> {
   }
   return out;
 }
-type Looks = Pick<CompiledScene['rendered'], 'svg' | 'variants' | 'looks' | 'inks'>;
+type Looks = Pick<CompiledScene['rendered'], 'svg' | 'variants' | 'looks' | 'inks' | 'poses' | 'poseStyle'>;
 const lookCache = new WeakMap<object, Map<string, Map<string, string>>>();
 /** a look's parts of a thing: id and part → what is inside, where it isn't as in the still */
 function lookParts(r: Looks, name: string): Map<string, string> {
@@ -499,10 +502,27 @@ function withLooks(r: Looks, want: Record<string, Record<string, number>>): stri
   return out + r.svg.slice(at);
 }
 
+/** each posed thing's parts at its pose in a state, by id and part (as insides() keys them) */
+function posedParts(r: Pick<Looks, 'poses' | 'poseStyle'>, want: Record<string, number>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [id, v] of Object.entries(want)) {
+    const m = r.poses && Object.hasOwn(r.poses, id) ? posedInsides(r.poses[id], v, r.poseStyle) : undefined;
+    if (m) for (const [part, x] of m) out.set(`${id}\n${part}`, x);
+  }
+  return out;
+}
+function withPoses(svg: string, parts: Map<string, string>): string {
+  let out = '', at = 0;
+  for (const [key, [a, b]] of [...insides(svg)].sort((x, y) => x[1][0] - y[1][0])) { const x = parts.get(key); if (x === undefined) continue; out += svg.slice(at, a) + x; at = b; }
+  return out + svg.slice(at);
+}
+
 /** A scene as it looks in a state, as SVG text. An empty state is the still render itself, byte for byte. */
 export function svgAt(scene: Pick<CompiledScene, 'rendered' | 'id'>, S: SceneState): string {
   if (isStill(S)) return scene.rendered.svg;
-  const svg = S.variants ? withLooks(scene.rendered, S.variants) : scene.rendered.svg;
+  let svg = S.variants ? withLooks(scene.rendered, S.variants) : scene.rendered.svg;
+  // (a posed thing's parts are drawn again for its pose, over any look of it)
+  if (S.poses) { const parts = posedParts(scene.rendered, S.poses); if (parts.size) svg = withPoses(svg, parts); }
   const pathOf = (id: string) => (Object.hasOwn(scene.rendered.paths, id) ? scene.rendered.paths[id] : undefined);
   let depth = 0, layer = '', clips = '', nClips = 0;
   let inside: { at: number; w: Drawn } | undefined;
@@ -543,7 +563,7 @@ type Kept = { attrs: Map<Element, Map<string, string | null>>; texts: Map<Text, 
 const keptOf = new WeakMap<Element, Kept>();
 /** The same on a live drawing (a scene's own <svg>). Idempotent, in any order: what the last state changed is put back
  *  first, so the same state gives the same DOM; an empty state gives the still back. */
-export function paint(svg: SVGSVGElement, S: SceneState, rendered?: Looks, o: { styles?: 'attribute' | 'cssom' } = {}): void {
+export function paint(svg: SVGSVGElement, S: SceneState, rendered?: Partial<Looks>, o: { styles?: 'attribute' | 'cssom' } = {}): void {
   const was = keptOf.get(svg);
   if (was) {
     for (const [el, kids] of was.mixed) el.replaceChildren(...kids);
@@ -573,17 +593,20 @@ export function paint(svg: SVGSVGElement, S: SceneState, rendered?: Looks, o: { 
   for (const name of MARK_LAYERS) { const g = layer(name); if (g && S.marks && S.marks.opacity !== 1) set(g, 'opacity', num(S.marks.opacity)); }
   let nClips = 0;
   const defs = layers.find(e => e.localName === 'defs'), first = defs?.firstChild ?? null, id0 = svg.getAttribute('data-scene') ?? 'scene';
+  const parsed = (text: string) => Array.from(doc.importNode(new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${text}</svg>`, 'image/svg+xml').documentElement, true).childNodes);
+  const posed = rendered && S.poses ? posedParts(rendered, S.poses) : undefined;
   for (const g of layers) for (const el of Array.from(g.children)) {
     const part = el.getAttribute('data-part');
     if (part === null) continue;
     const rid = el.getAttribute('data-route');
     // its looks (the scene's `rendered` has them): the thing's own inside a layer, and each look's over it
-    const iid = rid === null ? el.getAttribute('data-item') ?? '' : '', mix = rendered && S.variants && Object.hasOwn(S.variants, iid) ? mixOf(rendered, iid, part, S.variants[iid]) : undefined;
+    const iid = rid === null ? el.getAttribute('data-item') ?? '' : '', pose = posed?.get(`${iid}\n${part}`);
+    const mix = pose === undefined && rendered && S.variants && Object.hasOwn(S.variants, iid) ? mixOf(rendered as Looks, iid, part, S.variants[iid]) : undefined;
+    if (pose !== undefined) { kept.mixed.push([el, Array.from(el.childNodes)]); el.replaceChildren(...parsed(pose)); }
     if (mix) {
       const own = Array.from(el.childNodes), put = (a: number, kids: Node[]) => { const g = doc.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('opacity', num(a)); g.append(...kids); return g; };
-      const inside = (text: string) => Array.from(doc.importNode(new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${text}</svg>`, 'image/svg+xml').documentElement, true).childNodes);
       kept.mixed.push([el, own]);
-      el.replaceChildren(...(mix.own > 0 ? [put(mix.own, own)] : []), ...mix.looks.map(([x, a]) => put(a, inside(x))));
+      el.replaceChildren(...(mix.own > 0 ? [put(mix.own, own)] : []), ...mix.looks.map(([x, a]) => put(a, parsed(x))));
     }
     const w = wrapperState(S, rid === null ? 'item' : 'route', rid ?? el.getAttribute('data-item') ?? '', part, pathOf);
     if (!w) continue;
@@ -675,6 +698,7 @@ export function animatedSvg(scene: Pick<CompiledScene, 'rendered' | 'id'>, tl: {
     return m.replace(/^<g/, `<g class="${cls}"`).replace(/class="(ma\d+)"((?:\s+[\w:-]+="[^"]*")*)\s+class="([^"]*)"/, 'class="$1 $3"$2');
   });
   if (states.some(S => S.variants && Object.keys(S.variants).length)) skipped.add('looks');
+  if (states.some(S => S.poses && Object.keys(S.poses).length)) skipped.add('poses');
   // the overlay: tokens, rings and outlines, as slots (the nth of each kind at each sample), moved and faded
   const over = states.map(S => overlay(S, pathOf, scene.rendered.inks));
   const slots = new Map<string, number>();

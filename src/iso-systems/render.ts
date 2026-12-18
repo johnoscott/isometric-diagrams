@@ -6,6 +6,7 @@ import { svgAt, animatedSvg, type AnimatedSvg, type AnimatedSvgOptions } from '.
 import { bindMotion, motionOfSteps } from '../iso-objects/timeline.ts';
 import type { MotionDoc } from '../iso-objects/motion-doc.ts';
 import { compile } from './compile.ts';
+import './holder-register.ts';
 import type { MonoTable } from '../iso-core/mono.ts';
 import type { ThemeMode } from '../iso-objects/resolve.ts';
 

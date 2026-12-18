@@ -14,6 +14,7 @@
 import { paint, planOf, type SceneState } from '../iso-objects/motion.ts';
 import { bindMotion, type MotionSource, type Timeline } from '../iso-objects/timeline.ts';
 import type { MotionDoc } from '../iso-objects/motion-doc.ts';
+import type { PoseSpec } from '../iso-objects/poses.ts';
 import { transport } from './transport.ts';
 
 interface Token { route: string; kind: string; color: string }
@@ -28,6 +29,8 @@ interface SceneData {
   doc?: MotionDoc;
   /** the scene's own motion: everything is the Timeline's, what is dimmed and hidden too */
   own?: boolean;
+  /** (0.50.0) its posed things (a holder), drawn again for a step's grip by a poser the page loads with the player */
+  poses?: Record<string, PoseSpec>;
 }
 interface Data { scenes: SceneData[] }
 
@@ -103,6 +106,7 @@ function init() {
       if (sd.own || !s) return S;
       const out: SceneState = {};
       if (S.camera && !svg.classList.contains('all')) out.camera = S.camera;
+      if (S.poses) out.poses = S.poses;
       if (S.tokens) out.tokens = S.tokens.map(k => ({ ...k, color: k.color ?? (k.kind === undefined ? undefined : inkOf.get(k.kind)) }));
       // (each ring grows from a third of its size to half as much again, and fades)
       if (reduce) { if (s.pulses.length) out.pulses = s.pulses.map(([x, y, rx, ry]) => ({ x, y, rx, ry, opacity: 0.85, color: s.color })); }
@@ -116,11 +120,11 @@ function init() {
       const S = tl.at(Math.max(b.start, b.end - 1), { ambient: 'off' });
       if (sd.own) return S;
       const at = (kind: string) => (kind === 'blocked' ? (frozenT < 0.7 ? frozenT / 0.7 : 1 - ((frozenT - 0.7) / 0.3) * 0.25) : ease(frozenT));
-      return { ...(S.camera ? { camera: S.camera } : {}), tokens: s.phases.flat().map(t => ({ route: t.route, at: at(t.kind), kind: t.kind })) };
+      return { ...(S.camera ? { camera: S.camera } : {}), ...(S.poses ? { poses: S.poses } : {}), tokens: s.phases.flat().map(t => ({ route: t.route, at: at(t.kind), kind: t.kind })) };
     }
     const draw = () => {
       if (assembling) return;
-      paint(svg, drawn());
+      paint(svg, drawn(), sd.poses && { poses: sd.poses });
       if (prog && N) prog.style.width = (going() ? (tl.cues(tr.time)?.progress ?? 0) * 100 : ((cur + 1) / N) * 100) + '%';
     };
     const going = () => tr.playing && !stepping;

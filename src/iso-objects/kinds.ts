@@ -17,7 +17,9 @@ export type RegionShape =
   /** a cage of thin walls with a gate in one: routes go round its walls (or through its gate) */
   | 'walled'
   /** a translucent tube over other things: overlays them on purpose */
-  | 'tunnel';
+  | 'tunnel'
+  /** (0.50.0) a block children stand on, drawn by its kind's `poser` (poses.ts), in parts, and drawn again for a pose */
+  | 'posed';
 
 export interface RegionKind {
   shape: RegionShape;
@@ -35,6 +37,8 @@ export interface RegionKind {
   legend?: { label: string; swatch: string; box: boolean; auto: boolean };
   /** the kind's own drawing CSS, in the drawing's stylesheet */
   css?: string;
+  /** (0.50.0) a posed kind's poser (poses.ts): its region's options are under the key of the same name */
+  poser?: string;
 }
 
 export interface KindCatalog {

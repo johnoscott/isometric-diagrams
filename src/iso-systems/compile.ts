@@ -18,6 +18,9 @@ import { antsOf } from '../iso-objects/ants.ts';
 import { drawLooks } from '../iso-objects/looks.ts';
 import { drawingCss, GRID_CSS, MARKS_CSS } from '../iso-objects/css.ts';
 import { systems } from './catalog.ts';
+import { regionKind } from '../iso-objects/kinds.ts';
+import { poserOf } from '../iso-objects/poses.ts';
+import { checkMotion } from '../iso-objects/motion-doc.ts';
 export type { Compiled, CompiledScene } from '../iso-objects/compile.ts';
 
 export interface CompileOptions {
@@ -60,6 +63,8 @@ export function compile(source: string, themeText: string, opts: CompileOptions 
     if (treatment) { toMono(s, theme!, mode, css, opts.mono, fonts); continue; }
     const o = { mode, theme: c.theme!, css, fonts } as const;
     s.rendered.svg = resolveSvg(s.rendered.svg, o);
+    // (0.50.0) a posed thing's parts, drawn again for a pose, are painted the same way
+    if (s.rendered.poses) s.rendered.poseStyle = { mode, theme: c.theme!, css, ...(fonts ? { fonts } : {}) };
     if (s.rendered.variants) s.rendered.variants = Object.fromEntries(Object.entries(s.rendered.variants).map(([k, v]) => [k, resolveSvg(v, o)]));
     s.rendered.inks = { surface: c.theme![o.mode].surface ?? c.theme!.light.surface, control: c.theme![o.mode].control ?? c.theme!.light.control,
       kinds: Object.fromEntries(Object.entries(c.theme!.kinds).map(([k, v]) => [k, c.theme![o.mode][v.color] ?? v.color])) };
@@ -80,6 +85,7 @@ function toMono(s: CompiledScene, theme: Theme, mode: ThemeMode, css: string, ow
   if (s.rendered.variants) s.rendered.variants = Object.fromEntries(Object.entries(s.rendered.variants).map(([k, v]) => [k, draw(v)]));
   s.rendered.inks = { surface: m.look.paper, control: m.look.ink, kinds: Object.fromEntries(Object.keys(theme.kinds).map(k => [k, m.look.ink])) };
   s.rendered.mono = m.look;
+  if (s.rendered.poses) s.rendered.poseStyle = { mode, theme: m.theme, css: css + m.css, ...(fonts ? { fonts } : {}), mono: m.look };
   for (const w of m.look.warnings) s.rendered.warnings.push({ path: '', message: `black and white: ${w}` });
 }
 
@@ -113,6 +119,13 @@ function compileAll(source: string, themeText: string, opts: { snap?: number }):
   const say = (path: string, message: string, hint?: string) => { const at = parsed.locate(path); c.diags.push({ severity: 'error', message, line: at.line, col: at.col, path, ...(hint ? { hint } : {}) }); faults++; };
   c.scenes.forEach((s, i) => {
     drawLooks(s, c.theme!);
+    // (0.50.0) a posed region's options, as its poser checks them (with none here, nothing to check); a step's grip, as a beat's
+    for (const p of s.layout.items) {
+      const rk = p.region && regionKind(systems, p.region.kind), opts = rk?.poser ? (p.region as unknown as Record<string, unknown>)[rk.poser] : undefined;
+      if (rk?.shape === 'posed') for (const f of poserOf(rk.poser)?.check?.(opts) ?? []) say(`${p.path}/${rk.poser}${f.path}`, f.message);
+    }
+    const steps = (s.raw.steps ?? []) as { grip?: unknown }[];
+    if (steps.some(st => st?.grip !== undefined)) for (const d of checkMotion({ isomotion: 1, series: steps.map(st => ({ sequence: st?.grip === undefined ? {} : { grip: st.grip } })) })) say(d.path.replace(/^\/series\/(\d+)\/sequence/, `/scenes/${i}/steps/$1`), d.message, d.hint);
     const ants = s.raw.ants, ids = antsOf(s.raw)?.ids, known = s.routes.map(r => r.id);
     (ids ?? []).forEach((id, k) => { if (!known.includes(id)) say(`/scenes/${i}/ants${Array.isArray(ants) ? '' : '/ids'}/${k}`, `no connector "${id}" in this scene`, known.length ? `its connectors: ${known.slice(0, 8).join(', ')}${known.length > 8 ? ', …' : ''}` : undefined); });
     if (!s.raw.motion) return;
