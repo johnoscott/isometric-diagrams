@@ -96,4 +96,5 @@ roles:
   violet:  { h: 250, s: 52 }
   blue:    { h: 218, s: 62 }
   green:   { h: 150, s: 45 }
+  red:     { h: 358, s: 66 }
   person:  { h: 275, s: 35 }

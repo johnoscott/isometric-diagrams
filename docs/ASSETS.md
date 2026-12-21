@@ -129,7 +129,7 @@ Loading the holder registers marks any drawing may use (`deco: [{ icon: NAME }]`
 Roles are hue and saturation pairs in the theme (`themes/default.yaml`, `roles:`): `slab`, `pad`, `lead` (blue),
 `work` (green), `violet`, `doz` / `grey` / `cursor` (grey), `chat` / `mail` (teal), `file`, `folder`, `key`, `gate`,
 `cloud`, `event` (pink), `placeholder`, `term` / `person` (purple), `socket`, `fence`, `sandbox`, `server`, `belt`,
-`bot`, `blue`, `green`. A file adds its own under `roles:`:
+`bot`, `blue`, `green`, `red`. A file adds its own under `roles:`:
 
 ```yaml
 roles:

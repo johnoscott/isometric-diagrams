@@ -2,6 +2,14 @@
 
 The engine's releases, as published to npm as `@johnoscott/isometric-engine` (0.9.0 on) or kept locally before.
 
+## 0.50.1 — a red colour role
+
+Changes you'll notice:
+
+- **A new colour role, `red`** (`{ h: 358, s: 66 }`, docs/ASSETS.md, "Colour roles"): a plain red for an error or a
+  failure, beside `blue` and `green`. `event` stays pink, for a wake or an event. Every page's theme CSS gains
+  `.k-red`; nothing else changes.
+
 ## 0.50.0 — the holder: a vice that grips what stands on it, and poses that steps and motions turn
 
 Changes you'll notice:
